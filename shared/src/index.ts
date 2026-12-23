@@ -1,0 +1,253 @@
+import { z } from 'zod';
+
+export const JOIN_CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+export const JOIN_CODE_REGEX = /^[ABCDEFGHJKMNPQRSTUVWXYZ23456789]{6}$/;
+export const JS_IDENTIFIER_REGEX = /^[A-Za-z_$][\w$]*$/;
+
+export const MAX_IMPORT_FILE_BYTES = 2 * 1024 * 1024;
+export const MAX_QUESTIONS_PER_TEST = 100;
+export const MIN_SUBMIT_COOLDOWN_MS = 5000;
+export const MAX_CODE_LENGTH = 20000;
+export const TIMER_GRACE_MS = 3000;
+
+export const SocketEvents = {
+  LOBBY_UPDATE: 'lobby:update',
+  SESSION_STARTED: 'session:started',
+  SESSION_TIME: 'session:time',
+  SESSION_ENDED: 'session:ended',
+  BOARD_UPDATE: 'board:update',
+  VIOLATION_NEW: 'violation:new',
+  PLAYER_LOCKED: 'player:locked',
+  PLAYER_REINSTATED: 'player:reinstated',
+  PLAYER_REMOVED: 'player:removed',
+  PRESENCE_UPDATE: 'presence:update',
+  BOARD_REVEALED: 'board:revealed',
+} as const;
+
+export const SessionStatusSchema = z.enum(['lobby', 'live', 'ended']);
+export type SessionStatus = z.infer<typeof SessionStatusSchema>;
+
+export const ParticipantStatusSchema = z.enum(['waiting', 'active', 'submitted', 'locked', 'removed']);
+export type ParticipantStatus = z.infer<typeof ParticipantStatusSchema>;
+
+export const ViolationTypeSchema = z.enum(['tab_hidden', 'window_blur', 'fullscreen_exit', 'page_leave']);
+export type ViolationType = z.infer<typeof ViolationTypeSchema>;
+
+export const SubmissionSourceSchema = z.enum(['manual', 'auto_violation', 'auto_end', 'auto_finish']);
+export type SubmissionSource = z.infer<typeof SubmissionSourceSchema>;
+
+export const McqOptionSchema = z.object({
+  key: z.enum(['A', 'B', 'C', 'D']),
+  text: z.string().trim().min(1).max(1000),
+});
+export type McqOption = z.infer<typeof McqOptionSchema>;
+
+export const McqConfigSchema = z.object({
+  code: z.string().max(10000).nullable().default(null),
+  options: z.array(McqOptionSchema).min(2).max(4),
+  correct: z.array(z.enum(['A', 'B', 'C', 'D'])).min(1),
+});
+export type McqConfig = z.infer<typeof McqConfigSchema>;
+
+export const TestCaseSchema = z.object({
+  args: z.array(z.unknown()),
+  expected: z.unknown(),
+  hidden: z.boolean(),
+});
+export type TestCase = z.infer<typeof TestCaseSchema>;
+
+export const CodingConfigSchema = z.object({
+  functionName: z.string().trim().regex(JS_IDENTIFIER_REGEX, 'Must be a valid JavaScript identifier'),
+  starterCode: z.string().min(1).max(MAX_CODE_LENGTH),
+  timeLimitMs: z.number().int().min(100).max(5000).default(1000),
+  referenceSolution: z.string().max(MAX_CODE_LENGTH).nullable().default(null),
+  cases: z.array(TestCaseSchema).min(2),
+});
+export type CodingConfig = z.infer<typeof CodingConfigSchema>;
+
+export const SignupSchema = z.object({
+  name: z.string().trim().min(2, 'Name must be at least 2 characters').max(80),
+  email: z.string().trim().email('Enter a valid email address').max(160),
+  password: z.string().min(8, 'Password must be at least 8 characters').max(128),
+});
+
+export const LoginSchema = z.object({
+  email: z.string().trim().email('Enter a valid email address').max(160),
+  password: z.string().min(1, 'Password is required').max(128),
+});
+
+export const TestSettingsSchema = z.object({
+  title: z.string().trim().min(2, 'Title must be at least 2 characters').max(160),
+  description: z.string().trim().max(2000).nullable().optional(),
+  durationMinutes: z.number().int().min(1).max(600).nullable().optional(),
+  shuffleQuestions: z.boolean().default(false),
+  maxViolations: z.number().int().min(0).max(5).default(0),
+  blockPaste: z.boolean().default(true),
+});
+export type TestSettings = z.infer<typeof TestSettingsSchema>;
+
+export const QuestionInputSchema = z.discriminatedUnion('type', [
+  z.object({
+    id: z.string().uuid().optional(),
+    type: z.literal('mcq'),
+    title: z.string().trim().min(1, 'Title is required').max(200),
+    body: z.string().trim().min(1, 'Question prompt is required').max(5000),
+    points: z.number().int().positive('Points must be a positive integer').max(10000),
+    config: McqConfigSchema,
+  }),
+  z.object({
+    id: z.string().uuid().optional(),
+    type: z.literal('coding'),
+    title: z.string().trim().min(1, 'Title is required').max(200),
+    body: z.string().trim().min(1, 'Problem statement is required').max(10000),
+    points: z.number().int().positive('Points must be a positive integer').max(10000),
+    config: CodingConfigSchema,
+  }),
+]);
+export type QuestionInput = z.infer<typeof QuestionInputSchema>;
+
+export const UpdateTestSchema = TestSettingsSchema.partial().extend({
+  questions: z.array(QuestionInputSchema).max(MAX_QUESTIONS_PER_TEST).optional(),
+});
+
+export const JoinSessionSchema = z.object({
+  name: z.string().trim().min(2, 'Name must be 2–40 characters').max(40, 'Name must be 2–40 characters'),
+  rollNo: z.string().trim().max(40).optional().transform((v) => (v && v.length > 0 ? v : null)),
+});
+
+export const DraftSchema = z.object({
+  code: z.string().max(MAX_CODE_LENGTH).nullable().optional(),
+  selected: z.array(z.enum(['A', 'B', 'C', 'D'])).max(4).nullable().optional(),
+});
+
+export const SubmitSchema = z.object({
+  code: z.string().max(MAX_CODE_LENGTH).optional(),
+  selected: z.array(z.enum(['A', 'B', 'C', 'D'])).max(4).optional(),
+});
+
+export const ViolationSchema = z.object({
+  type: ViolationTypeSchema,
+  drafts: z
+    .array(
+      z.object({
+        questionId: z.string().uuid(),
+        code: z.string().max(MAX_CODE_LENGTH).nullable().optional(),
+        selected: z.array(z.enum(['A', 'B', 'C', 'D'])).max(4).nullable().optional(),
+      }),
+    )
+    .max(MAX_QUESTIONS_PER_TEST)
+    .optional(),
+});
+
+export const ExtendSessionSchema = z.object({
+  minutes: z.number().int().min(1).max(120),
+});
+
+export const ToggleSessionSettingSchema = z.object({
+  allowLateJoin: z.boolean().optional(),
+  boardRevealed: z.boolean().optional(),
+});
+
+export const TryCodeSchema = z.object({
+  code: z.string().min(1).max(MAX_CODE_LENGTH),
+  functionName: z.string().trim().regex(JS_IDENTIFIER_REGEX),
+  timeLimitMs: z.number().int().min(100).max(5000).default(1000),
+  cases: z.array(TestCaseSchema).min(1).max(50),
+});
+
+export interface TrainerDTO {
+  id: string;
+  name: string;
+  email: string;
+  createdAt: string;
+}
+
+export interface SnapshotQuestion {
+  id: string;
+  position: number;
+  type: 'mcq' | 'coding';
+  title: string;
+  body: string;
+  points: number;
+  config: McqConfig | CodingConfig;
+}
+
+export interface SessionSnapshot {
+  testId: string;
+  title: string;
+  description: string | null;
+  durationMinutes: number | null;
+  shuffleQuestions: boolean;
+  maxViolations: number;
+  blockPaste: boolean;
+  questions: SnapshotQuestion[];
+}
+
+export interface StudentVisibleCase {
+  args: unknown[];
+  expected: unknown;
+}
+
+export interface StudentQuestion {
+  id: string;
+  position: number;
+  type: 'mcq' | 'coding';
+  title: string;
+  body: string;
+  points: number;
+  // Allow-listed fields ONLY — never correct options, hidden cases, or referenceSolution.
+  code?: string | null;
+  options?: McqOption[];
+  multiSelect?: boolean;
+  functionName?: string;
+  starterCode?: string;
+  timeLimitMs?: number;
+  visibleCases?: StudentVisibleCase[];
+  hiddenCaseCount?: number;
+}
+
+export interface LeaderboardRow {
+  sessionId: string;
+  participantId: string;
+  name: string;
+  rollNo: string | null;
+  status: ParticipantStatus;
+  score: number;
+  solvedCount: number;
+  finishMs: number | null;
+  wrongCount: number;
+  rank: number;
+  online?: boolean;
+  violationCount?: number;
+  firstSolvedQuestionIds?: string[];
+}
+
+export interface ImportError {
+  sheet: string;
+  row: number;
+  column: string;
+  message: string;
+}
+
+export interface GradeCaseResult {
+  hidden: boolean;
+  pass: boolean;
+  ok: boolean;
+  value?: unknown;
+  error?: string;
+}
+
+export interface GradeResult {
+  passed: number;
+  total: number;
+  correct: boolean;
+  results: GradeCaseResult[];
+}
+
+export interface ApiErrorBody {
+  error: {
+    code: string;
+    message: string;
+    details?: unknown;
+  };
+}
