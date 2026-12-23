@@ -12,7 +12,7 @@ export const pool = new Pool({
   max: 15,
   idleTimeoutMillis: 30000,
   connectionTimeoutMillis: 10000,
-  ssl: useSsl ? { rejectUnauthorized: false } : undefined,
+  ssl: useSsl ? { rejectUnauthorized: true } : undefined,
 });
 
 export const db = drizzle(pool, { schema });
