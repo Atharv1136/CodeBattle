@@ -27,7 +27,7 @@ import { SocketEvents, type LeaderboardRow, type SessionSnapshot } from '@codeba
 import { Logo } from '../components/Logo';
 import { Button, Card, GlassCard, Badge, Timer, Skeleton, useToast } from '../components/ui';
 import { apiFetch, apiUrl, ApiError } from '../lib/api';
-import { createRoomSocket } from '../lib/socket';
+import { createRoomSocket, isPollingMode } from '../lib/socket';
 import { formatSolveTime, formatViolationType } from '../lib/format';
 
 interface SessionDetailResponse {
@@ -98,6 +98,13 @@ export default function HostRoomPage() {
 
   useEffect(() => {
     if (!sessionId) return;
+    if (isPollingMode()) {
+      const id = window.setInterval(() => {
+        void loadState();
+      }, 2000);
+      return () => window.clearInterval(id);
+    }
+
     const sock = createRoomSocket({ role: 'trainer', sessionId });
 
     sock.on('connect', () => {

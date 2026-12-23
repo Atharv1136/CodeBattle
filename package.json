@@ -6,6 +6,7 @@
   "workspaces": [
     "shared",
     "server",
+    "serverless",
     "client"
   ],
   "engines": {

@@ -27,7 +27,7 @@ import {
 import { Logo } from '../components/Logo';
 import { Button, Card, GlassCard, Badge, Timer, Skeleton, useToast } from '../components/ui';
 import { apiFetch, apiUrl, ApiError } from '../lib/api';
-import { createRoomSocket } from '../lib/socket';
+import { createRoomSocket, isPollingMode } from '../lib/socket';
 import { runInWebWorker, type WorkerRunOutput } from '../lib/workerRunner';
 import { formatSolveTime, formatValue } from '../lib/format';
 
@@ -173,8 +173,15 @@ export default function PlayPage() {
     return () => window.clearInterval(id);
   }, []);
 
-  // Socket.IO realtime sync
+  // Realtime sync: smart 2s REST polling on Vercel serverless, Socket.IO on Docker server
   useEffect(() => {
+    if (isPollingMode()) {
+      const id = window.setInterval(() => {
+        void loadState();
+      }, 2000);
+      return () => window.clearInterval(id);
+    }
+
     const sock = createRoomSocket({ role: 'participant' });
 
     sock.on('connect', () => {
