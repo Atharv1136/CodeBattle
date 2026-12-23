@@ -1099,7 +1099,7 @@ export function createServerlessApp() {
         }
       } else if (sub.is_correct) {
         cur.solved = true;
-        if (isEnded) cur.points = sub.points;
+        cur.points = sub.points;
       }
       questionStatus[qid] = cur;
     }
@@ -1108,37 +1108,41 @@ export function createServerlessApp() {
     const pr = await pool.query('SELECT status, violation_count FROM participants WHERE id=$1', [p.id]);
     const currentViolationCount = Number(pr.rows[0]?.violation_count ?? p.violationCount);
 
-    const showBoard = isEnded;
+    const showBoard = s.board_revealed || isEnded;
     let leaderboard: LeaderboardRow[] | null = null;
     let myRank: number | null = null;
-    let myScore: number | null = null;
+    let myScore = 0;
     let overview = null;
 
-    if (showBoard) {
+    if (showBoard || s.status === 'live') {
       const rows = await getLeaderboardRows(s.id);
       const me = rows.find((x) => x.participantId === p.id);
       if (me) {
         myScore = me.score;
-        myRank = me.rank;
+        if (showBoard) myRank = me.rank;
       }
-      leaderboard = rows.map((x) => ({ ...x, rollNo: null, violationCount: undefined }));
-      overview = buildStudentOverview({
-        orderedQuestions: orderedRaw,
-        submissionsDesc: sRes.rows.map((sub) => ({
-          questionId: String(sub.question_id),
-          source: sub.source,
-          code: sub.code,
-          selected: sub.selected,
-          isCorrect: Boolean(sub.is_correct),
-          points: Number(sub.points),
-          passedCases: sub.passed_cases !== null ? Number(sub.passed_cases) : null,
-          totalCases: sub.total_cases !== null ? Number(sub.total_cases) : null,
-          elapsedMs: Number(sub.elapsed_ms),
-        })),
-        rank: myRank,
-        totalParticipants: rows.length,
-        violationCount: currentViolationCount,
-      });
+      if (showBoard) {
+        leaderboard = rows.map((x) => ({ ...x, rollNo: null, violationCount: undefined }));
+      }
+      if (isEnded) {
+        overview = buildStudentOverview({
+          orderedQuestions: orderedRaw,
+          submissionsDesc: sRes.rows.map((sub) => ({
+            questionId: String(sub.question_id),
+            source: sub.source,
+            code: sub.code,
+            selected: sub.selected,
+            isCorrect: Boolean(sub.is_correct),
+            points: Number(sub.points),
+            passedCases: sub.passed_cases !== null ? Number(sub.passed_cases) : null,
+            totalCases: sub.total_cases !== null ? Number(sub.total_cases) : null,
+            elapsedMs: Number(sub.elapsed_ms),
+          })),
+          rank: myRank,
+          totalParticipants: rows.length,
+          violationCount: currentViolationCount,
+        });
+      }
     }
 
     res.json({
@@ -1292,7 +1296,7 @@ export function createServerlessApp() {
       passed: g.passed,
       total: g.total,
       correct: g.correct,
-      points: null,
+      points: g.correct ? question!.points : 0,
       results: g.results.map((r, i) => ({
         index: i + 1,
         hidden: r.hidden,

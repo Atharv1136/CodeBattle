@@ -254,7 +254,7 @@ export function createPlayRouter(hub: SocketHub) {
         }
         if (qType === 'mcq') {
           cur.locked = true;
-          // Marks & MCQ result revealed ONLY after session ends
+          // Show MCQ result only once session ends (or trainer reveals)
           if (isEnded) {
             if (s.isCorrect) cur.solved = true;
             cur.points = s.points;
@@ -262,43 +262,47 @@ export function createPlayRouter(hub: SocketHub) {
         } else {
           if (s.isCorrect) {
             cur.solved = true;
-            if (isEnded) cur.points = s.points;
+            cur.points = s.points;
           }
         }
         statusByQ[s.questionId] = cur;
       }
 
-      const showBoard = isEnded;
+      const showBoard = session.boardRevealed || isEnded;
       let leaderboard: Awaited<ReturnType<typeof getLeaderboardRows>> | null = null;
       let myRank: number | null = null;
-      let myScore: number | null = null;
+      let myScore = 0;
       let overview = null;
 
-      if (showBoard) {
+      if (showBoard || session.status === 'live') {
         const rows = await getLeaderboardRows(session.id);
-        leaderboard = rows.map((r) => ({ ...r, rollNo: null, violationCount: undefined }));
         const me = rows.find((r) => r.participantId === p.id);
         if (me) {
-          myRank = me.rank;
           myScore = me.score;
+          if (showBoard) myRank = me.rank;
         }
-        overview = buildStudentOverview({
-          orderedQuestions: orderedRaw,
-          submissionsDesc: pSubs.map((s) => ({
-            questionId: s.questionId,
-            source: s.source,
-            code: s.code,
-            selected: s.selected,
-            isCorrect: s.isCorrect,
-            points: s.points,
-            passedCases: s.passedCases,
-            totalCases: s.totalCases,
-            elapsedMs: s.elapsedMs,
-          })),
-          rank: myRank,
-          totalParticipants: rows.length,
-          violationCount: p.violationCount,
-        });
+        if (showBoard) {
+          leaderboard = rows.map((r) => ({ ...r, rollNo: null, violationCount: undefined }));
+        }
+        if (isEnded) {
+          overview = buildStudentOverview({
+            orderedQuestions: orderedRaw,
+            submissionsDesc: pSubs.map((s) => ({
+              questionId: s.questionId,
+              source: s.source,
+              code: s.code,
+              selected: s.selected,
+              isCorrect: s.isCorrect,
+              points: s.points,
+              passedCases: s.passedCases,
+              totalCases: s.totalCases,
+              elapsedMs: s.elapsedMs,
+            })),
+            rank: myRank,
+            totalParticipants: rows.length,
+            violationCount: p.violationCount,
+          });
+        }
       }
 
       res.json({
@@ -574,7 +578,7 @@ export function createPlayRouter(hub: SocketHub) {
         passed: gradeRes.passed,
         total: gradeRes.total,
         correct: gradeRes.correct,
-        points: null,
+        points: gradeRes.correct ? question!.points : 0,
         results: publicResults,
       });
     }),

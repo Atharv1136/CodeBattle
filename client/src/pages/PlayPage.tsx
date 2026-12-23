@@ -418,7 +418,7 @@ export default function PlayPage() {
         setSubmitFeedback((prev) => ({ ...prev, [activeQ.id]: res }));
         setCooldownUntil((prev) => ({ ...prev, [activeQ.id]: Date.now() + 5000 }));
         if (res.correct) {
-          toast(`All ${res.passed}/${res.total} cases passed! Marks will appear after the test ends.`, 'pass');
+          toast(`All ${res.passed}/${res.total} cases passed! +${res.points} pts`, 'pass');
         } else {
           toast(`${res.passed}/${res.total} cases passed. Keep trying!`, 'info');
         }
@@ -558,8 +558,17 @@ export default function PlayPage() {
           <div className="space-y-2">
             <Badge tone="pass">Test submitted</Badge>
             <h1 className="font-display text-2xl font-bold text-text">Answers locked in</h1>
+            <div className="py-2">
+              <div className="text-xs text-muted uppercase font-mono">Current Score</div>
+              <div className="font-mono text-4xl font-bold text-live tabular-nums">
+                {state.myScore ?? 0}
+                <span className="text-lg font-normal text-muted">
+                  /{questions.reduce((a, q) => a + q.points, 0)}
+                </span>
+              </div>
+            </div>
             <p className="text-sm text-muted leading-relaxed">
-              Thanks, <strong className="text-text">{participant.name}</strong>. Your total marks and detailed question-by-question overview will appear here automatically once your trainer ends <strong className="text-text">{session.title}</strong> or the timer runs out.
+              Thanks, <strong className="text-text">{participant.name}</strong>. Your full detailed breakdown (including MCQ answers &amp; final rank) will appear automatically once your trainer ends <strong className="text-text">{session.title}</strong> or the timer runs out.
             </p>
           </div>
           <div className="pt-2 flex flex-col items-center gap-3">
@@ -815,6 +824,9 @@ export default function PlayPage() {
               <><Cloud size={14} className="text-pass" /> Saved</>
             )}
           </span>
+          <Badge tone="live" className="font-mono tabular-nums">
+            {state.myScore ?? 0} pts
+          </Badge>
           <Timer endsAt={session.endsAt} serverOffsetMs={serverOffsetMs} />
           <Button variant="danger" size="sm" onClick={handleFinishTest}>
             <Flag size={13} />
@@ -1074,8 +1086,8 @@ export default function PlayPage() {
                     {activeFeedback && activeFeedback.type === 'coding' && (
                       <div className="space-y-2">
                         <div className={`font-semibold ${activeFeedback.correct ? 'text-pass' : 'text-fail'}`}>
-                          Server check: {activeFeedback.passed}/{activeFeedback.total} cases passed
-                          {activeFeedback.correct ? ' — marks shown after test ends' : ''}
+                          Server grade: {activeFeedback.passed}/{activeFeedback.total} cases passed
+                          {activeFeedback.correct ? ` (+${activeFeedback.points ?? 0} pts)` : ''}
                         </div>
                         <div className="flex flex-wrap gap-2">
                           {(activeFeedback.results || []).map((r) => (
