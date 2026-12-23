@@ -1,0 +1,7 @@
+server/
+Dockerfile
+db/
+.env
+.env.*
+.neon
+README.md

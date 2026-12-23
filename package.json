@@ -10,7 +10,7 @@
     "client"
   ],
   "engines": {
-    "node": ">=22.0.0"
+    "node": "22.x"
   },
   "scripts": {
     "dev": "concurrently -n server,client -c cyan,blue \"npm run dev --workspace=server\" \"npm run dev --workspace=client\"",
