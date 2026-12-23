@@ -3,6 +3,8 @@ import {
   JS_IDENTIFIER_REGEX,
   MAX_QUESTIONS_PER_TEST,
   type ImportError,
+  type ImportMode,
+  type ImportQuestionVerification,
   type QuestionInput,
   type TestSettings,
   type TestCase,
@@ -10,6 +12,7 @@ import {
 } from '@codebattle/shared';
 import { grade } from './grader.js';
 import { escapeSpreadsheetCell } from './sanitize.js';
+import { buildVerification } from './txtTemplate.js';
 
 const EXPECTED_HEADERS = {
   Test: ['setting', 'value'],
@@ -84,12 +87,13 @@ function checkHeaders(
 export interface ParsedImport {
   settings: TestSettings;
   questions: QuestionInput[];
+  verification: ImportQuestionVerification[];
 }
 
 export async function parseQuestionWorkbook(
   buffer: Buffer,
-  options: { checkReferenceSolutions?: boolean } = { checkReferenceSolutions: true },
-): Promise<{ ok: true; data: ParsedImport } | { ok: false; errors: ImportError[] }> {
+  options: { checkReferenceSolutions?: boolean; mode?: ImportMode } = { checkReferenceSolutions: true },
+): Promise<{ ok: true; data: ParsedImport } | { ok: false; errors: ImportError[]; data?: Partial<ParsedImport> }> {
   const errors: ImportError[] = [];
   const wb = new ExcelJS.Workbook();
   try {
@@ -512,32 +516,57 @@ export async function parseQuestionWorkbook(
     });
   }
 
+  // Enforce mode if user explicitly selected MCQ Only or Coding Only
+  if (options.mode === 'mcq' && questions.some((q) => q.type === 'coding')) {
+    errors.push({
+      sheet: 'Coding',
+      row: 2,
+      column: '-',
+      message: 'Selected mode is "MCQ Only", but this workbook contains Coding questions.',
+    });
+  }
+  if (options.mode === 'coding' && questions.some((q) => q.type === 'mcq')) {
+    errors.push({
+      sheet: 'MCQ',
+      row: 2,
+      column: '-',
+      message: 'Selected mode is "Coding Only", but this workbook contains MCQ questions.',
+    });
+  }
+
   if (errors.length > 0) {
     return { ok: false, errors };
   }
 
-  // Optional: validate supplied reference solutions against all cases in the isolated-vm grader
+  // Optional: validate supplied reference solutions against ALL cases and capture actual output
+  let verification: ImportQuestionVerification[] = [];
   if (options.checkReferenceSolutions !== false) {
-    for (const draft of codingDrafts) {
-      if (draft.referenceSolution) {
-        const res = await grade({
-          code: draft.referenceSolution,
-          functionName: draft.functionName,
-          cases: draft.cases,
-          timeLimitMs: draft.timeLimitMs,
-        });
-        if (!res.correct) {
-          errors.push({
-            sheet: 'Coding',
-            row: draft.row,
-            column: 'reference_solution',
-            message: `Reference solution for "${draft.id}" passed ${res.passed}/${res.total} test cases.`,
-          });
-        }
+    const qIds = questions.map((q) => {
+      if (q.type === 'coding') {
+        const match = codingDrafts.find((d) => d.title === q.title && d.functionName === (q.config as { functionName: string }).functionName);
+        return match?.id;
       }
-    }
-    if (errors.length > 0) {
-      return { ok: false, errors };
+      return undefined;
+    });
+    const built = await buildVerification(questions, qIds, grade);
+    verification = built.verification;
+    if (built.refErrors.length > 0) {
+      return {
+        ok: false,
+        errors: built.refErrors,
+        data: {
+          settings: {
+            title,
+            description,
+            durationMinutes,
+            shuffleQuestions,
+            maxViolations,
+            blockPaste,
+          },
+          questions,
+          verification,
+        },
+      };
     }
   }
 
@@ -553,11 +582,12 @@ export async function parseQuestionWorkbook(
         blockPaste,
       },
       questions,
+      verification,
     },
   };
 }
 
-export async function generateTemplateWorkbook(): Promise<Buffer> {
+export async function generateTemplateWorkbook(mode: ImportMode = 'mixed'): Promise<Buffer> {
   const wb = new ExcelJS.Workbook();
   wb.creator = 'Code Battle';
 
@@ -569,10 +599,17 @@ export async function generateTemplateWorkbook(): Promise<Buffer> {
     row.height = 24;
   };
 
+  const defaultTitle =
+    mode === 'mcq'
+      ? 'JavaScript MCQ Quiz - Sample'
+      : mode === 'coding'
+        ? 'JavaScript Coding Test - Sample'
+        : 'JavaScript Basics - Sample';
+
   const inst = wb.addWorksheet('Instructions');
   inst.columns = [{ width: 100 }];
   const lines = [
-    'Code Battle question template (version 1)',
+    `Code Battle question template (version 1 — ${mode.toUpperCase()})`,
     'Fill the Test, MCQ, Coding and TestCases sheets, then upload this file in the Code Battle trainer dashboard.',
     'Legend: dark header row = do not rename or reorder. Every cell below a header is yours to edit.',
     'The rows already filled in are examples showing the expected format. Delete or replace them before a real test.',
@@ -598,7 +635,7 @@ export async function generateTemplateWorkbook(): Promise<Buffer> {
   ];
   headerStyle(testWs);
   testWs.addRows([
-    ['title', 'JavaScript Basics - Sample'],
+    ['title', defaultTitle],
     ['description', 'Sample test. Replace with your own.'],
     ['duration_minutes', 30],
     ['shuffle_questions', 'no'],
@@ -620,10 +657,12 @@ export async function generateTemplateWorkbook(): Promise<Buffer> {
     { header: 'points', width: 10 },
   ];
   headerStyle(mcqWs);
-  mcqWs.addRows([
-    ['M1', 'typeof null', 'What does this print?', 'console.log(typeof null);', 'null', 'object', 'undefined', 'number', 'B', 10],
-    ['M2', 'Falsy values', 'Which of these values are falsy?', '', '0', '"0"', 'NaN', '[]', 'A,C', 10],
-  ]);
+  if (mode === 'mcq' || mode === 'mixed') {
+    mcqWs.addRows([
+      ['M1', 'typeof null', 'What does this print?', 'console.log(typeof null);', 'null', 'object', 'undefined', 'number', 'B', 10],
+      ['M2', 'Falsy values', 'Which of these values are falsy?', '', '0', '"0"', 'NaN', '[]', 'A,C', 10],
+    ]);
+  }
 
   const codingWs = wb.addWorksheet('Coding');
   codingWs.columns = [
@@ -637,11 +676,13 @@ export async function generateTemplateWorkbook(): Promise<Buffer> {
     { header: 'reference_solution', width: 40 },
   ];
   headerStyle(codingWs);
-  codingWs.addRows([
-    ['C1', 'Sum two numbers', 'Return the sum of a and b.', 'sum', 'function sum(a, b) {\n  // write your code\n}', 20, 1000, 'function sum(a, b) {\n  return a + b;\n}'],
-    ['C2', 'Reverse a string', 'Return the string reversed.', 'reverse', 'function reverse(str) {\n  // write your code\n}', 30, 1000, 'function reverse(str) {\n  return [...str].reverse().join("");\n}'],
-    ['C3', 'Second largest', 'Return the second largest distinct number, or null if there is none.', 'secondLargest', 'function secondLargest(nums) {\n  // write your code\n}', 50, 1000, 'function secondLargest(nums) {\n  const u = [...new Set(nums)].sort((a, b) => b - a);\n  return u.length > 1 ? u[1] : null;\n}'],
-  ]);
+  if (mode === 'coding' || mode === 'mixed') {
+    codingWs.addRows([
+      ['C1', 'Sum two numbers', 'Return the sum of a and b.', 'sum', 'function sum(a, b) {\n  // write your code\n}', 20, 1000, 'function sum(a, b) {\n  return a + b;\n}'],
+      ['C2', 'Reverse a string', 'Return the string reversed.', 'reverse', 'function reverse(str) {\n  // write your code\n}', 30, 1000, 'function reverse(str) {\n  return [...str].reverse().join("");\n}'],
+      ['C3', 'Second largest', 'Return the second largest distinct number, or null if there is none.', 'secondLargest', 'function secondLargest(nums) {\n  // write your code\n}', 50, 1000, 'function secondLargest(nums) {\n  const u = [...new Set(nums)].sort((a, b) => b - a);\n  return u.length > 1 ? u[1] : null;\n}'],
+    ]);
+  }
 
   const casesWs = wb.addWorksheet('TestCases');
   casesWs.columns = [
@@ -651,17 +692,19 @@ export async function generateTemplateWorkbook(): Promise<Buffer> {
     { header: 'hidden', width: 10 },
   ];
   headerStyle(casesWs);
-  casesWs.addRows([
-    ['C1', '[2,3]', '5', 'no'],
-    ['C1', '[-1,1]', '0', 'yes'],
-    ['C1', '[1000000,2000000]', '3000000', 'yes'],
-    ['C2', '["hello"]', '"olleh"', 'no'],
-    ['C2', '[""]', '""', 'yes'],
-    ['C2', '["ab cd"]', '"dc ba"', 'yes'],
-    ['C3', '[[1,5,3]]', '3', 'no'],
-    ['C3', '[[7,7,7]]', 'null', 'yes'],
-    ['C3', '[[-5,-2,-9]]', '-5', 'yes'],
-  ]);
+  if (mode === 'coding' || mode === 'mixed') {
+    casesWs.addRows([
+      ['C1', '[2,3]', '5', 'no'],
+      ['C1', '[-1,1]', '0', 'yes'],
+      ['C1', '[1000000,2000000]', '3000000', 'yes'],
+      ['C2', '["hello"]', '"olleh"', 'no'],
+      ['C2', '[""]', '""', 'yes'],
+      ['C2', '["ab cd"]', '"dc ba"', 'yes'],
+      ['C3', '[[1,5,3]]', '3', 'no'],
+      ['C3', '[[7,7,7]]', 'null', 'yes'],
+      ['C3', '[[-5,-2,-9]]', '-5', 'yes'],
+    ]);
+  }
 
   const buf = await wb.xlsx.writeBuffer();
   return Buffer.from(buf);

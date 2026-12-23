@@ -222,11 +222,46 @@ export interface LeaderboardRow {
   firstSolvedQuestionIds?: string[];
 }
 
+export const ImportModeSchema = z.enum(['mixed', 'mcq', 'coding']);
+export type ImportMode = z.infer<typeof ImportModeSchema>;
+
+export const ImportFormatSchema = z.enum(['txt', 'xlsx']);
+export type ImportFormat = z.infer<typeof ImportFormatSchema>;
+
 export interface ImportError {
   sheet: string;
   row: number;
   column: string;
   message: string;
+}
+
+export interface ImportCaseCheck {
+  index: number;
+  hidden: boolean;
+  args: unknown[];
+  expected: unknown;
+  actual?: unknown;
+  pass: boolean;
+  ok: boolean;
+  error?: string;
+}
+
+export interface ImportQuestionVerification {
+  questionIndex: number;
+  id?: string;
+  type: 'mcq' | 'coding';
+  title: string;
+  points: number;
+  // For MCQ:
+  writtenAnswer?: string[];
+  options?: McqOption[];
+  // For Coding:
+  functionName?: string;
+  hasReferenceSolution?: boolean;
+  passed?: number;
+  total?: number;
+  correct?: boolean;
+  cases?: ImportCaseCheck[];
 }
 
 export interface GradeCaseResult {

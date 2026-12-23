@@ -574,7 +574,7 @@ export default function TestEditorPage() {
                     />
                   </div>
                   {tryResult && (
-                    <div className="space-y-2">
+                    <div className="space-y-2.5">
                       <div className="text-sm font-medium">
                         Passed{' '}
                         <span className={tryResult.correct ? 'text-pass' : 'text-fail'}>
@@ -582,21 +582,48 @@ export default function TestEditorPage() {
                         </span>{' '}
                         cases
                       </div>
-                      <div className="grid sm:grid-cols-2 gap-2">
-                        {tryResult.results.map((r, i) => (
-                          <div
-                            key={i}
-                            className={`px-3 py-2 rounded-input border font-mono text-xs flex items-center justify-between gap-2 ${
-                              r.pass ? 'bg-pass/10 border-pass/35 text-pass' : 'bg-fail/10 border-fail/35 text-fail'
-                            }`}
-                          >
-                            <span>Case {i + 1} {r.hidden ? '(hidden)' : '(visible)'}</span>
-                            <span className="inline-flex items-center gap-1">
-                              {r.pass ? <CheckCircle2 size={13} /> : <XCircle size={13} />}
-                              {r.pass ? 'pass' : r.error || formatValue(r.value)}
-                            </span>
-                          </div>
-                        ))}
+                      <div className="bg-[#0e1528] border border-border rounded-input overflow-x-auto">
+                        <table className="w-full text-xs text-left font-mono">
+                          <thead>
+                            <tr className="border-b border-border text-[11px] uppercase text-muted">
+                              <th className="px-3 py-2">Case</th>
+                              <th className="px-3 py-2">Visibility</th>
+                              <th className="px-3 py-2">Input</th>
+                              <th className="px-3 py-2">Expected</th>
+                              <th className="px-3 py-2">Actual Output</th>
+                              <th className="px-3 py-2 text-right">Status</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-border/70">
+                            {tryResult.results.map((r, i) => {
+                              const tc = activeQ.config.cases[i];
+                              return (
+                                <tr key={i}>
+                                  <td className="px-3 py-2 text-muted">#{i + 1}</td>
+                                  <td className="px-3 py-2 text-muted">{r.hidden ? 'hidden' : 'visible'}</td>
+                                  <td className="px-3 py-2 text-text">
+                                    {tc ? `${activeQ.config.functionName}(${tc.args.map(formatValue).join(', ')})` : '—'}
+                                  </td>
+                                  <td className="px-3 py-2 text-live">{tc ? formatValue(tc.expected) : '—'}</td>
+                                  <td className={`px-3 py-2 ${r.pass ? 'text-pass' : 'text-fail'}`}>
+                                    {r.ok ? formatValue(r.value) : r.error || 'error'}
+                                  </td>
+                                  <td className="px-3 py-2 text-right">
+                                    {r.pass ? (
+                                      <span className="inline-flex items-center gap-1 text-pass">
+                                        <CheckCircle2 size={13} /> PASS
+                                      </span>
+                                    ) : (
+                                      <span className="inline-flex items-center gap-1 text-fail">
+                                        <XCircle size={13} /> FAIL
+                                      </span>
+                                    )}
+                                  </td>
+                                </tr>
+                              );
+                            })}
+                          </tbody>
+                        </table>
                       </div>
                     </div>
                   )}

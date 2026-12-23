@@ -11,16 +11,23 @@ import {
   Trash2,
   LogOut,
   FileSpreadsheet,
+  FileText,
+  ClipboardPaste,
   Clock,
   Users,
   HelpCircle,
   Radio,
   CheckCircle2,
-  AlertTriangle,
 } from 'lucide-react';
-import type { ImportError, TrainerDTO } from '@codebattle/shared';
+import type {
+  ImportError,
+  ImportMode,
+  ImportQuestionVerification,
+  TrainerDTO,
+} from '@codebattle/shared';
 import { Logo } from '../components/Logo';
 import { Button, Card, Badge, EmptyState, Skeleton, Modal, useToast } from '../components/ui';
+import { ImportVerificationView } from '../components/ImportVerificationView';
 import { apiFetch, apiUrl, ApiError } from '../lib/api';
 
 interface TestSummary {
@@ -49,15 +56,39 @@ interface SessionSummary {
   createdAt: string;
 }
 
+interface PreviewState {
+  ok: boolean;
+  errors: ImportError[];
+  verification: ImportQuestionVerification[];
+  settings: { title?: string } | null;
+  questionCount: number;
+  sourceFile?: File | null;
+  sourceText?: string | null;
+}
+
+const MODE_OPTIONS: Array<{ value: ImportMode; label: string; hint: string }> = [
+  { value: 'mixed', label: 'Mixed (MCQ + Coding)', hint: 'Both multiple-choice & coding questions' },
+  { value: 'mcq', label: 'MCQ Only', hint: 'Only multiple-choice questions with written answers' },
+  { value: 'coding', label: 'Coding Only', hint: 'Only JS coding challenges with 3+ test cases' },
+];
+
 export default function DashboardPage() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { toast } = useToast();
   const fileRef = useRef<HTMLInputElement>(null);
 
+  const [mode, setMode] = useState<ImportMode>('mixed');
   const [importing, setImporting] = useState(false);
-  const [importErrors, setImportErrors] = useState<ImportError[] | null>(null);
-  const [importSummary, setImportSummary] = useState<{ title: string; count: number; id: string } | null>(null);
+  const [pasteOpen, setPasteOpen] = useState(false);
+  const [pasteText, setPasteText] = useState('');
+  const [preview, setPreview] = useState<PreviewState | null>(null);
+  const [importSummary, setImportSummary] = useState<{
+    title: string;
+    count: number;
+    id: string;
+    verification: ImportQuestionVerification[];
+  } | null>(null);
   const [hostingId, setHostingId] = useState<string | null>(null);
 
   const { data: meData, isLoading: loadingMe, error: meError } = useQuery({
@@ -89,26 +120,97 @@ export default function DashboardPage() {
     navigate('/');
   };
 
+  const runPreviewFile = async (file: File) => {
+    setImporting(true);
+    try {
+      const form = new FormData();
+      form.append('file', file);
+      form.append('mode', mode);
+      const res = await apiFetch<{
+        ok: boolean;
+        errors: ImportError[];
+        verification: ImportQuestionVerification[];
+        settings: { title?: string } | null;
+        questionCount: number;
+      }>('/api/tests/import/preview', { method: 'POST', body: form });
+      setPreview({ ...res, sourceFile: file, sourceText: null });
+    } catch (err) {
+      toast(err instanceof ApiError ? err.message : 'Preview failed.', 'fail');
+    } finally {
+      setImporting(false);
+    }
+  };
+
+  const runPreviewText = async () => {
+    if (!pasteText.trim()) {
+      toast('Paste a .txt template first.', 'fail');
+      return;
+    }
+    setImporting(true);
+    try {
+      const res = await apiFetch<{
+        ok: boolean;
+        errors: ImportError[];
+        verification: ImportQuestionVerification[];
+        settings: { title?: string } | null;
+        questionCount: number;
+      }>('/api/tests/import/preview', {
+        method: 'POST',
+        body: JSON.stringify({ text: pasteText, mode }),
+      });
+      setPasteOpen(false);
+      setPreview({ ...res, sourceFile: null, sourceText: pasteText });
+    } catch (err) {
+      toast(err instanceof ApiError ? err.message : 'Could not extract text.', 'fail');
+    } finally {
+      setImporting(false);
+    }
+  };
+
   const handleUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
     e.target.value = '';
+    await runPreviewFile(file);
+  };
+
+  const handleConfirmImport = async () => {
+    if (!preview || !preview.ok) return;
     setImporting(true);
-    setImportErrors(null);
-    setImportSummary(null);
     try {
-      const form = new FormData();
-      form.append('file', file);
-      const res = await apiFetch<{ test: { id: string; title: string }; questions: unknown[] }>(
-        '/api/tests/import',
-        { method: 'POST', body: form },
-      );
-      setImportSummary({ title: res.test.title, count: res.questions.length, id: res.test.id });
+      let res: {
+        test: { id: string; title: string };
+        questions: unknown[];
+        verification?: ImportQuestionVerification[];
+      };
+      if (preview.sourceFile) {
+        const form = new FormData();
+        form.append('file', preview.sourceFile);
+        form.append('mode', mode);
+        res = await apiFetch('/api/tests/import', { method: 'POST', body: form });
+      } else {
+        res = await apiFetch('/api/tests/import', {
+          method: 'POST',
+          body: JSON.stringify({ text: preview.sourceText || '', mode }),
+        });
+      }
+      setPreview(null);
+      setPasteText('');
+      setImportSummary({
+        title: res.test.title,
+        count: res.questions.length,
+        id: res.test.id,
+        verification: res.verification || [],
+      });
       await queryClient.invalidateQueries({ queryKey: ['tests'] });
       toast(`Imported "${res.test.title}" (${res.questions.length} questions).`, 'pass');
     } catch (err) {
       if (err instanceof ApiError && Array.isArray(err.details)) {
-        setImportErrors(err.details as ImportError[]);
+        setPreview({
+          ...preview,
+          ok: false,
+          errors: err.details as ImportError[],
+        });
       } else {
         toast(err instanceof ApiError ? err.message : 'Import failed.', 'fail');
       }
@@ -161,7 +263,12 @@ export default function DashboardPage() {
       const res = await apiFetch<{ test: { id: string } }>('/api/tests', {
         method: 'POST',
         body: JSON.stringify({
-          title: 'Untitled JS Test',
+          title:
+            mode === 'mcq'
+              ? 'Untitled MCQ Quiz'
+              : mode === 'coding'
+                ? 'Untitled Coding Test'
+                : 'Untitled JS Test',
           description: '',
           durationMinutes: 30,
           shuffleQuestions: false,
@@ -179,6 +286,7 @@ export default function DashboardPage() {
 
   const testsList = testsData?.tests || [];
   const sessionsList = sessionsData?.sessions || [];
+  const activeModeMeta = MODE_OPTIONS.find((m) => m.value === mode)!;
 
   return (
     <div className="min-h-screen bg-bg text-text">
@@ -205,44 +313,87 @@ export default function DashboardPage() {
         </div>
       </header>
 
-      <main className="max-w-6xl mx-auto px-4 py-8 space-y-10">
+      <main className="max-w-6xl mx-auto px-4 py-8 space-y-8">
         {/* Top bar */}
-        <div className="flex flex-col md:flex-row md:items-end justify-between gap-5">
+        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
           <div className="space-y-1">
             <h1 className="font-display text-3xl font-bold text-text">Trainer dashboard</h1>
             <p className="text-sm text-muted">
-              Import an Excel question sheet or create a test, then host a live room.
+              Choose MCQ Only, Coding Only, or Mixed — download a `.txt` or `.xlsx` template, then extract &amp; verify all answers.
             </p>
           </div>
+          <Button onClick={handleCreateBlank}>
+            <Plus size={16} />
+            New test
+          </Button>
+        </div>
 
-          <div className="flex flex-wrap items-center gap-2.5">
-            <a href={apiUrl('/api/template')} download>
-              <Button variant="ghost">
-                <Download size={16} />
-                Download template
+        {/* Template & Import Studio */}
+        <Card className="space-y-4">
+          <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+            <div className="space-y-1">
+              <h2 className="font-display text-lg font-semibold text-text">Templates &amp; Smart Import</h2>
+              <p className="text-xs text-muted">{activeModeMeta.hint}</p>
+            </div>
+
+            <div className="flex flex-wrap p-1 rounded-input bg-surface-2 border border-border gap-1">
+              {MODE_OPTIONS.map((opt) => (
+                <button
+                  key={opt.value}
+                  type="button"
+                  onClick={() => setMode(opt.value)}
+                  className={`px-3 py-1.5 rounded-md text-xs font-medium transition ${
+                    mode === opt.value
+                      ? 'bg-primary text-white shadow-sm'
+                      : 'text-muted hover:text-text'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2.5 pt-2 border-t border-border">
+            <a href={apiUrl(`/api/template?type=${mode}&format=txt`)} download>
+              <Button variant="ghost" size="sm">
+                <FileText size={15} />
+                Download .txt template
+              </Button>
+            </a>
+            <a href={apiUrl(`/api/template?type=${mode}&format=xlsx`)} download>
+              <Button variant="ghost" size="sm">
+                <Download size={15} />
+                Download .xlsx template
               </Button>
             </a>
             <input
               ref={fileRef}
               type="file"
-              accept=".xlsx"
+              accept=".txt,.xlsx"
               className="hidden"
               onChange={handleUpload}
             />
             <Button
               variant="live"
+              size="sm"
               onClick={() => fileRef.current?.click()}
               disabled={importing}
             >
-              <Upload size={16} />
-              {importing ? 'Validating...' : 'Upload .xlsx'}
+              <Upload size={15} />
+              {importing ? 'Checking...' : 'Upload .txt / .xlsx'}
             </Button>
-            <Button onClick={handleCreateBlank}>
-              <Plus size={16} />
-              New test
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => setPasteOpen(true)}
+              disabled={importing}
+            >
+              <ClipboardPaste size={15} />
+              Paste .txt &amp; check
             </Button>
           </div>
-        </div>
+        </Card>
 
         {/* Tests section */}
         <section className="space-y-4">
@@ -258,16 +409,16 @@ export default function DashboardPage() {
             <EmptyState
               icon={<FileSpreadsheet size={24} />}
               title="Launch your first Code Battle in 3 steps"
-              description="1) Download the Excel template  ·  2) Fill MCQs, coding prompts & test cases  ·  3) Upload it and click Host."
+              description="1) Choose MCQ Only, Coding Only, or Mixed above  ·  2) Download the .txt or .xlsx template  ·  3) Upload or paste to verify answers and host."
               action={
                 <div className="flex flex-wrap justify-center gap-3">
-                  <a href={apiUrl('/api/template')} download>
+                  <a href={apiUrl(`/api/template?type=${mode}&format=txt`)} download>
                     <Button variant="ghost">
-                      <Download size={16} /> Download template
+                      <FileText size={16} /> Download .txt template
                     </Button>
                   </a>
                   <Button onClick={() => fileRef.current?.click()}>
-                    <Upload size={16} /> Upload filled sheet
+                    <Upload size={16} /> Upload .txt / .xlsx
                   </Button>
                 </div>
               }
@@ -394,45 +545,78 @@ export default function DashboardPage() {
         </section>
       </main>
 
-      {/* Import errors modal */}
+      {/* Paste .txt template modal */}
       <Modal
-        open={!!importErrors}
-        title="Fix spreadsheet errors before importing"
-        onClose={() => setImportErrors(null)}
+        open={pasteOpen}
+        title={`Paste .txt template (${activeModeMeta.label})`}
+        onClose={() => setPasteOpen(false)}
         maxWidth="max-w-3xl"
       >
         <div className="space-y-4">
-          <div className="flex items-start gap-2.5 p-3 rounded-input bg-fail/15 border border-fail/40 text-sm text-fail">
-            <AlertTriangle size={18} className="shrink-0 mt-0.5" />
-            <span>Nothing was saved. Fix the {importErrors?.length} issue(s) listed below and upload the file again.</span>
+          <p className="text-xs text-muted">
+            Paste your filled `.txt` template below. We will extract every question, highlight written MCQ answers, and run every coding reference solution against all test cases before saving.
+          </p>
+          <textarea
+            rows={14}
+            value={pasteText}
+            onChange={(e) => setPasteText(e.target.value)}
+            placeholder={`[TEST]\ntitle: My JS Quiz\nduration_minutes: 20\n\n[CODING]\nid: C1\ntitle: Sum\n...`}
+            className="w-full rounded-input bg-[#0e1528] border border-border p-3 font-mono text-xs text-text focus:outline-none focus:ring-2 focus:ring-primary-soft"
+          />
+          <div className="flex flex-wrap justify-between items-center gap-2">
+            <a
+              href={apiUrl(`/api/template?type=${mode}&format=txt`)}
+              download
+              className="text-xs text-primary-soft hover:underline"
+            >
+              Download sample {mode} .txt template →
+            </a>
+            <div className="flex gap-2">
+              <Button variant="ghost" onClick={() => setPasteOpen(false)}>Cancel</Button>
+              <Button onClick={runPreviewText} disabled={importing || !pasteText.trim()}>
+                {importing ? 'Extracting & checking...' : 'Extract & check answers'}
+              </Button>
+            </div>
           </div>
-          <div className="bg-surface border border-border rounded-card overflow-x-auto max-h-[50vh]">
-            <table className="w-full text-sm text-left">
-              <thead className="sticky top-0 bg-surface-2 border-b border-border text-xs uppercase text-muted">
-                <tr>
-                  <th className="px-3 py-2">Sheet</th>
-                  <th className="px-3 py-2">Row</th>
-                  <th className="px-3 py-2">Column</th>
-                  <th className="px-3 py-2">What to fix</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-border">
-                {importErrors?.map((err, i) => (
-                  <tr key={i}>
-                    <td className="px-3 py-2 font-mono text-xs text-live">{err.sheet}</td>
-                    <td className="px-3 py-2 font-mono text-xs tabular-nums">{err.row || '—'}</td>
-                    <td className="px-3 py-2 font-mono text-xs text-primary-soft">{err.column}</td>
-                    <td className="px-3 py-2 text-xs text-text">{err.message}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          <div className="flex justify-end gap-2">
-            <Button variant="ghost" onClick={() => setImportErrors(null)}>Close</Button>
-            <Button onClick={() => { setImportErrors(null); fileRef.current?.click(); }}>
-              Upload fixed file
-            </Button>
+        </div>
+      </Modal>
+
+      {/* Import preview & verification modal */}
+      <Modal
+        open={!!preview}
+        title={preview?.ok ? 'Verified — ready to import' : 'Check extracted questions & errors'}
+        onClose={() => setPreview(null)}
+        maxWidth="max-w-4xl"
+      >
+        <div className="space-y-4">
+          <ImportVerificationView
+            errors={preview?.errors}
+            verification={preview?.verification}
+            settingsTitle={preview?.settings?.title}
+          />
+          <div className="flex justify-end gap-2 pt-2 border-t border-border">
+            <Button variant="ghost" onClick={() => setPreview(null)}>Close</Button>
+            {preview?.ok ? (
+              <Button onClick={handleConfirmImport} disabled={importing}>
+                {importing ? 'Saving...' : `Save & import (${preview.questionCount} Qs)`}
+              </Button>
+            ) : (
+              <Button
+                variant="live"
+                onClick={() => {
+                  const text = preview?.sourceText;
+                  setPreview(null);
+                  if (text) {
+                    setPasteText(text);
+                    setPasteOpen(true);
+                  } else {
+                    fileRef.current?.click();
+                  }
+                }}
+              >
+                {preview?.sourceText ? 'Edit & re-check text' : 'Upload fixed file'}
+              </Button>
+            )}
           </div>
         </div>
       </Modal>
@@ -442,20 +626,24 @@ export default function DashboardPage() {
         open={!!importSummary}
         title="Import complete"
         onClose={() => setImportSummary(null)}
+        maxWidth="max-w-3xl"
       >
         <div className="space-y-4">
           <div className="flex items-start gap-2.5 p-3 rounded-input bg-pass/15 border border-pass/40 text-sm text-pass">
             <CheckCircle2 size={18} className="shrink-0 mt-0.5" />
             <span>
-              <strong>{importSummary?.title}</strong> imported cleanly with {importSummary?.count} questions (all reference solutions verified).
+              <strong>{importSummary?.title}</strong> saved with {importSummary?.count} verified question{importSummary?.count === 1 ? '' : 's'}.
             </span>
           </div>
+          {importSummary?.verification && importSummary.verification.length > 0 && (
+            <ImportVerificationView verification={importSummary.verification} />
+          )}
           <div className="flex justify-end gap-2">
             <Button variant="ghost" onClick={() => setImportSummary(null)}>Done</Button>
             {importSummary && (
               <>
                 <Link to={`/tests/${importSummary.id}`}>
-                  <Button variant="ghost">Review questions</Button>
+                  <Button variant="ghost">Review in editor</Button>
                 </Link>
                 <Button onClick={() => handleHost(importSummary.id)}>Host now</Button>
               </>
