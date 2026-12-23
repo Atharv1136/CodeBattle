@@ -1,6 +1,6 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "installCommand": "npm install --workspace=shared --workspace=serverless --workspace=client",
+  "installCommand": "npm install --include=dev --workspace=shared --workspace=serverless --workspace=client",
   "buildCommand": "npm run build --workspace=shared && npm run build --workspace=serverless && npm run build --workspace=client",
   "outputDirectory": "client/dist",
   "framework": "vite",
