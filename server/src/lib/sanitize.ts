@@ -3,6 +3,9 @@ import {
   JOIN_CODE_ALPHABET,
   type SnapshotQuestion,
   type StudentQuestion,
+  type StudentQuestionOverview,
+  type StudentResultOverview,
+  type SubmissionSource,
   type McqConfig,
   type CodingConfig,
 } from '@codebattle/shared';
@@ -86,4 +89,119 @@ export function gradeMcqSelection(correctKeys: string[], selectedKeys: string[])
   const actual = [...new Set(selectedKeys.map((k) => k.toUpperCase()))].sort();
   if (expected.length === 0 || expected.length !== actual.length) return false;
   return expected.every((k, i) => k === actual[i]);
+}
+
+export interface SubmissionLite {
+  questionId: string;
+  source: SubmissionSource;
+  code: string | null;
+  selected: string[] | null;
+  isCorrect: boolean;
+  points: number;
+  passedCases: number | null;
+  totalCases: number | null;
+  elapsedMs: number;
+}
+
+/**
+ * Builds the detailed per-student result overview.
+ * ONLY call and send this once `session.status === 'ended'`.
+ */
+export function buildStudentOverview(params: {
+  orderedQuestions: SnapshotQuestion[];
+  submissionsDesc: SubmissionLite[];
+  rank: number | null;
+  totalParticipants: number;
+  violationCount: number;
+}): StudentResultOverview {
+  const { orderedQuestions, submissionsDesc, rank, totalParticipants, violationCount } = params;
+  let totalObtained = 0;
+  let totalPossible = 0;
+  let solvedCount = 0;
+  let attemptedCount = 0;
+  let wrongAttempts = 0;
+  let finishTimeMs: number | null = null;
+
+  const breakdown: StudentQuestionOverview[] = orderedQuestions.map((q, idx) => {
+    totalPossible += q.points;
+    const qSubs = submissionsDesc.filter((s) => s.questionId === q.id);
+    const attempts = qSubs.length;
+    const latest = qSubs[0] || null;
+    const firstCorrect = [...qSubs].reverse().find((s) => s.isCorrect) || null;
+
+    if (attempts > 0) attemptedCount += 1;
+    const pointsEarned = firstCorrect ? firstCorrect.points : 0;
+    const status: 'correct' | 'incorrect' | 'skipped' = firstCorrect
+      ? 'correct'
+      : attempts > 0
+        ? 'incorrect'
+        : 'skipped';
+
+    if (firstCorrect) {
+      totalObtained += pointsEarned;
+      solvedCount += 1;
+      if (finishTimeMs === null || firstCorrect.elapsedMs > finishTimeMs) {
+        finishTimeMs = firstCorrect.elapsedMs;
+      }
+      wrongAttempts += qSubs.filter(
+        (s) => !s.isCorrect && s.source === 'manual' && s.elapsedMs < firstCorrect.elapsedMs,
+      ).length;
+    } else {
+      wrongAttempts += qSubs.filter((s) => !s.isCorrect && s.source === 'manual').length;
+    }
+
+    if (q.type === 'mcq') {
+      const cfg = q.config as McqConfig;
+      return {
+        questionId: q.id,
+        index: idx + 1,
+        type: 'mcq',
+        title: q.title,
+        maxPoints: q.points,
+        pointsEarned,
+        status,
+        attempts,
+        source: latest?.source ?? null,
+        elapsedMs: firstCorrect?.elapsedMs ?? latest?.elapsedMs ?? null,
+        selected: latest?.selected ?? [],
+        correctOptions: cfg.correct,
+        options: cfg.options,
+      };
+    }
+
+    const cfg = q.config as CodingConfig;
+    return {
+      questionId: q.id,
+      index: idx + 1,
+      type: 'coding',
+      title: q.title,
+      maxPoints: q.points,
+      pointsEarned,
+      status,
+      attempts,
+      source: (firstCorrect ?? latest)?.source ?? null,
+      elapsedMs: (firstCorrect ?? latest)?.elapsedMs ?? null,
+      passedCases: (firstCorrect ?? latest)?.passedCases ?? 0,
+      totalCases: (firstCorrect ?? latest)?.totalCases ?? cfg.cases.length,
+      submittedCode: (firstCorrect ?? latest)?.code ?? null,
+    };
+  });
+
+  const percentage = totalPossible > 0 ? Math.round((totalObtained / totalPossible) * 100) : 0;
+
+  return {
+    totalObtained,
+    totalPossible,
+    percentage,
+    rank,
+    totalParticipants,
+    solvedCount,
+    totalQuestions: orderedQuestions.length,
+    attemptedCount,
+    wrongAttempts,
+    totalAttempts: submissionsDesc.length,
+    finishTimeMs,
+    violationCount,
+    breakdown,
+  };
 }

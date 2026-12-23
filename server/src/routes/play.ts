@@ -25,6 +25,7 @@ import {
   sortQuestionsForParticipant,
   toStudentQuestion,
   gradeMcqSelection,
+  buildStudentOverview,
 } from '../lib/sanitize.js';
 import { grade } from '../grader/index.js';
 import { getLeaderboardRows, gradeAndRecordAutoSubmissions } from '../services/session.js';
@@ -202,12 +203,12 @@ export function createPlayRouter(hub: SocketHub) {
       const lobbyCount = pCountRows.filter((row) => row.status !== 'removed').length;
 
       // Never send questions before Start!
-      const showQuestions = session.status === 'live' || session.status === 'ended';
-      const orderedQuestions = showQuestions
-        ? sortQuestionsForParticipant(session.snapshot.questions, p.id, session.snapshot.shuffleQuestions).map(
-            toStudentQuestion,
-          )
+      const isEnded = session.status === 'ended';
+      const showQuestions = session.status === 'live' || isEnded;
+      const orderedRaw = showQuestions
+        ? sortQuestionsForParticipant(session.snapshot.questions, p.id, session.snapshot.shuffleQuestions)
         : [];
+      const orderedQuestions = orderedRaw.map(toStudentQuestion);
 
       const pDrafts = await db
         .select()
@@ -253,24 +254,25 @@ export function createPlayRouter(hub: SocketHub) {
         }
         if (qType === 'mcq') {
           cur.locked = true;
-          // MCQ result revealed ONLY after session ends (PRD F12)
-          if (session.status === 'ended') {
+          // Marks & MCQ result revealed ONLY after session ends
+          if (isEnded) {
             if (s.isCorrect) cur.solved = true;
             cur.points = s.points;
           }
         } else {
           if (s.isCorrect) {
             cur.solved = true;
-            cur.points = s.points;
+            if (isEnded) cur.points = s.points;
           }
         }
         statusByQ[s.questionId] = cur;
       }
 
-      const showBoard = session.boardRevealed || session.status === 'ended';
+      const showBoard = isEnded;
       let leaderboard: Awaited<ReturnType<typeof getLeaderboardRows>> | null = null;
       let myRank: number | null = null;
-      let myScore = 0;
+      let myScore: number | null = null;
+      let overview = null;
 
       if (showBoard) {
         const rows = await getLeaderboardRows(session.id);
@@ -280,10 +282,23 @@ export function createPlayRouter(hub: SocketHub) {
           myRank = me.rank;
           myScore = me.score;
         }
-      } else if (session.status === 'live') {
-        const rows = await getLeaderboardRows(session.id);
-        const me = rows.find((r) => r.participantId === p.id);
-        if (me) myScore = me.score;
+        overview = buildStudentOverview({
+          orderedQuestions: orderedRaw,
+          submissionsDesc: pSubs.map((s) => ({
+            questionId: s.questionId,
+            source: s.source,
+            code: s.code,
+            selected: s.selected,
+            isCorrect: s.isCorrect,
+            points: s.points,
+            passedCases: s.passedCases,
+            totalCases: s.totalCases,
+            elapsedMs: s.elapsedMs,
+          })),
+          rank: myRank,
+          totalParticipants: rows.length,
+          violationCount: p.violationCount,
+        });
       }
 
       res.json({
@@ -320,6 +335,7 @@ export function createPlayRouter(hub: SocketHub) {
         leaderboard,
         myRank,
         myScore,
+        overview,
         serverNow: new Date().toISOString(),
       });
     }),
@@ -558,7 +574,7 @@ export function createPlayRouter(hub: SocketHub) {
         passed: gradeRes.passed,
         total: gradeRes.total,
         correct: gradeRes.correct,
-        points: gradeRes.correct ? question!.points : 0,
+        points: null,
         results: publicResults,
       });
     }),

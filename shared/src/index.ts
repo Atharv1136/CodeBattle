@@ -279,6 +279,43 @@ export interface GradeResult {
   results: GradeCaseResult[];
 }
 
+export interface StudentQuestionOverview {
+  questionId: string;
+  index: number;
+  type: 'mcq' | 'coding';
+  title: string;
+  maxPoints: number;
+  pointsEarned: number;
+  status: 'correct' | 'incorrect' | 'skipped';
+  attempts: number;
+  source?: SubmissionSource | null;
+  elapsedMs?: number | null;
+  // MCQ details (only sent after session ends)
+  selected?: string[];
+  correctOptions?: string[];
+  options?: McqOption[];
+  // Coding details (only sent after session ends)
+  passedCases?: number | null;
+  totalCases?: number | null;
+  submittedCode?: string | null;
+}
+
+export interface StudentResultOverview {
+  totalObtained: number;
+  totalPossible: number;
+  percentage: number;
+  rank: number | null;
+  totalParticipants: number;
+  solvedCount: number;
+  totalQuestions: number;
+  attemptedCount: number;
+  wrongAttempts: number;
+  totalAttempts: number;
+  finishTimeMs: number | null;
+  violationCount: number;
+  breakdown: StudentQuestionOverview[];
+}
+
 export interface ApiErrorBody {
   error: {
     code: string;

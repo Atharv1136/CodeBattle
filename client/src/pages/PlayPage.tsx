@@ -21,6 +21,7 @@ import {
 import {
   SocketEvents,
   type StudentQuestion,
+  type StudentResultOverview,
   type LeaderboardRow,
   type ViolationType,
 } from '@codebattle/shared';
@@ -70,7 +71,8 @@ interface PlayStateResponse {
   >;
   leaderboard: LeaderboardRow[] | null;
   myRank: number | null;
-  myScore: number;
+  myScore: number | null;
+  overview: StudentResultOverview | null;
   serverNow: string;
 }
 
@@ -416,7 +418,7 @@ export default function PlayPage() {
         setSubmitFeedback((prev) => ({ ...prev, [activeQ.id]: res }));
         setCooldownUntil((prev) => ({ ...prev, [activeQ.id]: Date.now() + 5000 }));
         if (res.correct) {
-          toast(`All ${res.passed}/${res.total} cases passed! +${res.points} pts`, 'pass');
+          toast(`All ${res.passed}/${res.total} cases passed! Marks will appear after the test ends.`, 'pass');
         } else {
           toast(`${res.passed}/${res.total} cases passed. Keep trying!`, 'info');
         }
@@ -544,74 +546,213 @@ export default function PlayPage() {
     );
   }
 
-  /* 4. RESULT SCREEN (submitted or ended) */
-  if (participant.status === 'submitted' || session.status === 'ended') {
-    const showBoard = !!state.leaderboard && (session.boardRevealed || session.status === 'ended');
+  /* 4A. SUBMITTED EARLY (waiting for trainer to end or timer to expire) */
+  if (participant.status === 'submitted' && session.status !== 'ended') {
+    return (
+      <div className="min-h-screen hero-backdrop hero-dot-bg flex items-center justify-center p-4">
+        <GlassCard className="max-w-md w-full p-8 text-center space-y-5">
+          <Logo size={32} />
+          <div className="w-14 h-14 mx-auto rounded-2xl bg-pass/15 border border-pass/40 flex items-center justify-center text-pass">
+            <CheckCircle2 size={28} />
+          </div>
+          <div className="space-y-2">
+            <Badge tone="pass">Test submitted</Badge>
+            <h1 className="font-display text-2xl font-bold text-text">Answers locked in</h1>
+            <p className="text-sm text-muted leading-relaxed">
+              Thanks, <strong className="text-text">{participant.name}</strong>. Your total marks and detailed question-by-question overview will appear here automatically once your trainer ends <strong className="text-text">{session.title}</strong> or the timer runs out.
+            </p>
+          </div>
+          <div className="pt-2 flex flex-col items-center gap-3">
+            <Timer endsAt={session.endsAt} serverOffsetMs={serverOffsetMs} />
+            <div className="flex items-center gap-2 text-xs text-muted">
+              <RotateCcw size={13} className="animate-spin" />
+              <span>Waiting for test to end...</span>
+            </div>
+          </div>
+        </GlassCard>
+      </div>
+    );
+  }
+
+  /* 4B. DETAILED STUDENT RESULT OVERVIEW (only once trainer ends test or timer expires) */
+  if (session.status === 'ended') {
+    const ov = state.overview;
+    const totalObtained = ov?.totalObtained ?? state.myScore ?? 0;
+    const totalPossible = ov?.totalPossible ?? questions.reduce((a, q) => a + q.points, 0);
+    const pct = ov?.percentage ?? (totalPossible > 0 ? Math.round((totalObtained / totalPossible) * 100) : 0);
+    const showBoard = !!state.leaderboard;
+
     return (
       <div className="min-h-screen bg-bg text-text p-4 sm:p-8">
         <div className="max-w-4xl mx-auto space-y-6">
-          <header className="flex items-center justify-between">
+          <header className="flex items-center justify-between gap-3">
             <Logo size={28} />
             <Link to="/join"><Button variant="ghost" size="sm">Join another room</Button></Link>
           </header>
 
-          <Card className="p-6 sm:p-8 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-            <div className="space-y-1">
-              <Badge tone="pass">{session.status === 'ended' ? 'Session ended' : 'Submitted'}</Badge>
-              <h1 className="font-display text-2xl sm:text-3xl font-bold text-text">{session.title}</h1>
-              <p className="text-sm text-muted">Participant: {participant.name}</p>
-            </div>
-            <div className="flex items-center gap-6">
-              {showBoard && state.myRank && (
+          {/* Hero Marks Card */}
+          <Card className="p-6 sm:p-8 space-y-6">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div className="space-y-1.5">
+                <Badge tone="live">Final results released</Badge>
+                <h1 className="font-display text-2xl sm:text-3xl font-bold text-text">{session.title}</h1>
+                <p className="text-sm text-muted">
+                  Student: <strong className="text-text">{participant.name}</strong>
+                  {participant.rollNo ? ` · ${participant.rollNo}` : ''}
+                </p>
+              </div>
+              <div className="flex items-center gap-6 shrink-0">
+                {ov?.rank && (
+                  <div className="text-right">
+                    <div className="text-xs text-muted uppercase font-mono">Rank</div>
+                    <div className="font-mono text-3xl font-bold text-live tabular-nums">
+                      #{ov.rank}
+                      <span className="text-sm font-normal text-muted">/{ov.totalParticipants}</span>
+                    </div>
+                  </div>
+                )}
                 <div className="text-right">
-                  <div className="text-xs text-muted uppercase font-mono">Rank</div>
-                  <div className="font-mono text-3xl font-bold text-live tabular-nums">#{state.myRank}</div>
+                  <div className="text-xs text-muted uppercase font-mono">Total Marks</div>
+                  <div className="font-mono text-3xl sm:text-4xl font-bold text-text tabular-nums">
+                    {totalObtained}
+                    <span className="text-lg font-normal text-muted">/{totalPossible}</span>
+                  </div>
                 </div>
-              )}
-              <div className="text-right">
-                <div className="text-xs text-muted uppercase font-mono">Score</div>
-                <div className="font-mono text-3xl font-bold text-text tabular-nums">{state.myScore}</div>
               </div>
             </div>
+
+            {/* Percentage bar */}
+            <div className="space-y-2">
+              <div className="flex items-center justify-between text-xs font-mono">
+                <span className="text-muted">Score percentage</span>
+                <span className={pct >= 70 ? 'text-pass font-semibold' : pct >= 40 ? 'text-live font-semibold' : 'text-fail font-semibold'}>
+                  {pct}%
+                </span>
+              </div>
+              <div className="h-2.5 w-full rounded-full bg-surface-2 overflow-hidden">
+                <div
+                  className={`h-full rounded-full transition-all duration-500 ${
+                    pct >= 70 ? 'bg-pass' : pct >= 40 ? 'bg-live' : 'bg-fail'
+                  }`}
+                  style={{ width: `${Math.min(100, Math.max(0, pct))}%` }}
+                />
+              </div>
+            </div>
+
+            {/* Overview stats strip */}
+            {ov && (
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-2 border-t border-border">
+                <div className="bg-surface-2/60 border border-border rounded-input p-3">
+                  <div className="text-[11px] font-mono uppercase text-muted">Solved</div>
+                  <div className="font-mono text-lg font-semibold text-pass tabular-nums">
+                    {ov.solvedCount}/{ov.totalQuestions}
+                  </div>
+                </div>
+                <div className="bg-surface-2/60 border border-border rounded-input p-3">
+                  <div className="text-[11px] font-mono uppercase text-muted">Attempts</div>
+                  <div className="font-mono text-lg font-semibold text-text tabular-nums">
+                    {ov.totalAttempts}
+                    <span className="text-xs text-muted font-normal ml-1">({ov.wrongAttempts} wrong)</span>
+                  </div>
+                </div>
+                <div className="bg-surface-2/60 border border-border rounded-input p-3">
+                  <div className="text-[11px] font-mono uppercase text-muted">Solve Time</div>
+                  <div className="font-mono text-lg font-semibold text-live tabular-nums">
+                    {formatSolveTime(ov.finishTimeMs)}
+                  </div>
+                </div>
+                <div className="bg-surface-2/60 border border-border rounded-input p-3">
+                  <div className="text-[11px] font-mono uppercase text-muted">Focus Warnings</div>
+                  <div className={`font-mono text-lg font-semibold tabular-nums ${ov.violationCount > 0 ? 'text-alert' : 'text-text'}`}>
+                    {ov.violationCount}
+                  </div>
+                </div>
+              </div>
+            )}
           </Card>
 
-          <div className="grid sm:grid-cols-2 gap-3">
-            {questions.map((q, i) => {
-              const st = questionStatus[q.id];
-              const mcqHidden = q.type === 'mcq' && session.status !== 'ended';
-              return (
-                <Card key={q.id} className="flex items-center justify-between gap-3 py-4">
-                  <div className="min-w-0">
-                    <div className="font-mono text-xs text-muted">Q{i + 1} · {q.type.toUpperCase()}</div>
-                    <div className="font-medium text-text truncate">{q.title}</div>
-                  </div>
-                  {mcqHidden ? (
-                    <Badge tone="primary">Submitted</Badge>
-                  ) : st?.solved ? (
-                    <Badge tone="pass"><CheckCircle2 size={12} /> +{st.points ?? q.points}</Badge>
-                  ) : st?.attempts ? (
-                    <Badge tone="fail">
-                      {q.type === 'coding' && st.totalCases ? `${st.passedCases ?? 0}/${st.totalCases}` : 'Incorrect'}
-                    </Badge>
-                  ) : (
-                    <Badge tone="muted">Skipped</Badge>
-                  )}
-                </Card>
-              );
-            })}
-          </div>
+          {/* Detailed Question-by-Question Breakdown */}
+          {ov && ov.breakdown.length > 0 && (
+            <section className="space-y-3">
+              <h2 className="font-display text-xl font-semibold text-text">Detailed question breakdown</h2>
+              <div className="space-y-3">
+                {ov.breakdown.map((item) => (
+                  <Card key={item.questionId} className="space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span className="font-mono text-xs text-muted">Q{item.index}</span>
+                        <Badge tone={item.type === 'coding' ? 'live' : 'primary'} className="!text-[10px] !px-2">
+                          {item.type.toUpperCase()}
+                        </Badge>
+                        <h3 className="font-display font-semibold text-text truncate">{item.title}</h3>
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        {item.status === 'correct' ? (
+                          <Badge tone="pass"><CheckCircle2 size={12} /> {item.pointsEarned}/{item.maxPoints} pts</Badge>
+                        ) : item.status === 'incorrect' ? (
+                          <Badge tone="fail"><XCircle size={12} /> 0/{item.maxPoints} pts</Badge>
+                        ) : (
+                          <Badge tone="muted">Skipped · 0/{item.maxPoints} pts</Badge>
+                        )}
+                      </div>
+                    </div>
+
+                    {item.type === 'mcq' && (
+                      <div className="grid sm:grid-cols-2 gap-1.5 text-xs">
+                        {(item.options || []).map((opt) => {
+                          const picked = (item.selected || []).includes(opt.key);
+                          const isCorrect = (item.correctOptions || []).includes(opt.key);
+                          const style = isCorrect
+                            ? 'bg-pass/10 border-pass/40 text-pass'
+                            : picked && !isCorrect
+                              ? 'bg-fail/10 border-fail/40 text-fail'
+                              : 'bg-surface-2/40 border-border text-muted';
+                          return (
+                            <div key={opt.key} className={`px-3 py-2 rounded-input border flex items-center justify-between gap-2 ${style}`}>
+                              <span className="truncate"><strong className="font-mono">{opt.key}.</strong> {opt.text}</span>
+                              <span className="font-mono text-[10px] shrink-0">
+                                {isCorrect ? '✓ correct' : picked ? '✗ yours' : ''}
+                              </span>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+
+                    {item.type === 'coding' && (
+                      <div className="space-y-2 text-xs">
+                        <div className="flex flex-wrap items-center gap-3 text-muted font-mono">
+                          <span>Cases passed: <strong className={item.status === 'correct' ? 'text-pass' : 'text-fail'}>{item.passedCases ?? 0}/{item.totalCases ?? 0}</strong></span>
+                          <span>Attempts: <strong className="text-text">{item.attempts}</strong></span>
+                          {item.elapsedMs !== null && item.elapsedMs !== undefined && (
+                            <span>Time: <strong className="text-text">{formatSolveTime(item.elapsedMs)}</strong></span>
+                          )}
+                          {item.source && <span>Mode: {item.source}</span>}
+                        </div>
+                        {item.submittedCode && (
+                          <pre className="bg-[#0e1528] border border-border rounded-input p-3 font-mono text-xs text-text overflow-x-auto max-h-48">
+                            {item.submittedCode}
+                          </pre>
+                        )}
+                      </div>
+                    )}
+                  </Card>
+                ))}
+              </div>
+            </section>
+          )}
 
           {showBoard && state.leaderboard && (
             <Card className="p-0 overflow-x-auto">
               <div className="px-5 py-3.5 border-b border-border flex items-center gap-2 font-display font-semibold">
-                <Trophy size={16} className="text-live" /> Leaderboard
+                <Trophy size={16} className="text-live" /> Final Leaderboard
               </div>
               <table className="w-full text-sm text-left">
                 <thead>
                   <tr className="border-b border-border text-xs uppercase text-muted">
                     <th className="px-4 py-2.5">Rank</th>
                     <th className="px-4 py-2.5">Name</th>
-                    <th className="px-4 py-2.5">Score</th>
+                    <th className="px-4 py-2.5">Marks</th>
                     <th className="px-4 py-2.5">Solved</th>
                     <th className="px-4 py-2.5">Time</th>
                   </tr>
@@ -933,8 +1074,8 @@ export default function PlayPage() {
                     {activeFeedback && activeFeedback.type === 'coding' && (
                       <div className="space-y-2">
                         <div className={`font-semibold ${activeFeedback.correct ? 'text-pass' : 'text-fail'}`}>
-                          Server grade: {activeFeedback.passed}/{activeFeedback.total} cases passed
-                          {activeFeedback.correct ? ` (+${activeFeedback.points} pts)` : ''}
+                          Server check: {activeFeedback.passed}/{activeFeedback.total} cases passed
+                          {activeFeedback.correct ? ' — marks shown after test ends' : ''}
                         </div>
                         <div className="flex flex-wrap gap-2">
                           {(activeFeedback.results || []).map((r) => (

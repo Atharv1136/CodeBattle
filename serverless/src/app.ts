@@ -39,6 +39,7 @@ import {
   sortQuestionsForParticipant,
   toStudentQuestion,
   gradeMcqSelection,
+  buildStudentOverview,
 } from './sanitize.js';
 import {
   generateTemplateWorkbook,
@@ -1071,9 +1072,11 @@ export function createServerlessApp() {
       s = sr.rows[0];
     }
     const snap = s.snapshot as SessionSnapshot;
+    const isEnded = s.status === 'ended';
     const cnt = await pool.query(`SELECT COUNT(*)::int AS c FROM participants WHERE session_id=$1 AND status <> 'removed'`, [s.id]);
-    const showQ = s.status === 'live' || s.status === 'ended';
-    const questions = showQ ? sortQuestionsForParticipant(snap.questions, p.id, snap.shuffleQuestions).map(toStudentQuestion) : [];
+    const showQ = s.status === 'live' || isEnded;
+    const orderedRaw = showQ ? sortQuestionsForParticipant(snap.questions, p.id, snap.shuffleQuestions) : [];
+    const questions = orderedRaw.map(toStudentQuestion);
     const dRes = await pool.query('SELECT question_id, code, selected, updated_at FROM drafts WHERE participant_id=$1', [p.id]);
     const sRes = await pool.query('SELECT * FROM submissions WHERE participant_id=$1 AND NOT voided ORDER BY created_at DESC', [p.id]);
 
@@ -1090,33 +1093,53 @@ export function createServerlessApp() {
       }
       if (qType.get(qid) === 'mcq') {
         cur.locked = true;
-        if (s.status === 'ended') {
+        if (isEnded) {
           if (sub.is_correct) cur.solved = true;
           cur.points = sub.points;
         }
       } else if (sub.is_correct) {
         cur.solved = true;
-        cur.points = sub.points;
+        if (isEnded) cur.points = sub.points;
       }
       questionStatus[qid] = cur;
     }
 
-    const showBoard = s.board_revealed || s.status === 'ended';
+    // Re-read participant status in case sweepIfOverdue changed it
+    const pr = await pool.query('SELECT status, violation_count FROM participants WHERE id=$1', [p.id]);
+    const currentViolationCount = Number(pr.rows[0]?.violation_count ?? p.violationCount);
+
+    const showBoard = isEnded;
     let leaderboard: LeaderboardRow[] | null = null;
     let myRank: number | null = null;
-    let myScore = 0;
-    if (showBoard || s.status === 'live') {
+    let myScore: number | null = null;
+    let overview = null;
+
+    if (showBoard) {
       const rows = await getLeaderboardRows(s.id);
       const me = rows.find((x) => x.participantId === p.id);
       if (me) {
         myScore = me.score;
-        if (showBoard) myRank = me.rank;
+        myRank = me.rank;
       }
-      if (showBoard) leaderboard = rows.map((x) => ({ ...x, rollNo: null, violationCount: undefined }));
+      leaderboard = rows.map((x) => ({ ...x, rollNo: null, violationCount: undefined }));
+      overview = buildStudentOverview({
+        orderedQuestions: orderedRaw,
+        submissionsDesc: sRes.rows.map((sub) => ({
+          questionId: String(sub.question_id),
+          source: sub.source,
+          code: sub.code,
+          selected: sub.selected,
+          isCorrect: Boolean(sub.is_correct),
+          points: Number(sub.points),
+          passedCases: sub.passed_cases !== null ? Number(sub.passed_cases) : null,
+          totalCases: sub.total_cases !== null ? Number(sub.total_cases) : null,
+          elapsedMs: Number(sub.elapsed_ms),
+        })),
+        rank: myRank,
+        totalParticipants: rows.length,
+        violationCount: currentViolationCount,
+      });
     }
-
-    // Re-read participant status in case sweepIfOverdue changed it
-    const pr = await pool.query('SELECT status, violation_count FROM participants WHERE id=$1', [p.id]);
 
     res.json({
       participant: {
@@ -1124,7 +1147,7 @@ export function createServerlessApp() {
         name: p.name,
         rollNo: p.rollNo,
         status: pr.rows[0]?.status ?? p.status,
-        violationCount: Number(pr.rows[0]?.violation_count ?? p.violationCount),
+        violationCount: currentViolationCount,
       },
       session: {
         id: s.id,
@@ -1147,6 +1170,7 @@ export function createServerlessApp() {
       leaderboard,
       myRank,
       myScore,
+      overview,
       serverNow: new Date().toISOString(),
     });
   }));
@@ -1268,7 +1292,7 @@ export function createServerlessApp() {
       passed: g.passed,
       total: g.total,
       correct: g.correct,
-      points: g.correct ? question!.points : 0,
+      points: null,
       results: g.results.map((r, i) => ({
         index: i + 1,
         hidden: r.hidden,
