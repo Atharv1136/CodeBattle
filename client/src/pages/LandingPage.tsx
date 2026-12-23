@@ -53,7 +53,7 @@ const FEATURES = [
   {
     icon: Server,
     title: 'Server grading',
-    desc: 'Student submissions run inside isolated-vm in a separate worker process with zero secrets and strict timeouts.',
+    desc: 'Student submissions run inside an isolated server sandbox (QuickJS WASM on Vercel, isolated-vm on Docker) with zero secrets and strict timeouts.',
   },
   {
     icon: Smartphone,
@@ -116,12 +116,12 @@ export default function LandingPage() {
           />
 
           <div className="relative max-w-6xl mx-auto grid lg:grid-cols-12 gap-12 items-center">
-            <div className="lg:col-span-7 space-y-7">
+            <div className="lg:col-span-7 space-y-7 min-w-0">
               <motion.h1
                 initial={{ opacity: 0, y: 18 }}
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ duration: 0.45, ease: [0.2, 0.8, 0.2, 1] }}
-                className="font-display text-4xl sm:text-5xl lg:text-[56px] font-bold leading-[1.06] tracking-[-0.03em] text-text"
+                className="font-display text-[32px] sm:text-5xl lg:text-[56px] font-bold leading-[1.08] tracking-[-0.03em] text-text"
               >
                 Run a live JavaScript test in one room code.
               </motion.h1>
@@ -157,9 +157,9 @@ export default function LandingPage() {
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ duration: 0.45, delay: 0.2, ease: [0.2, 0.8, 0.2, 1] }}
                 onSubmit={handleJoinSubmit}
-                className="glass p-4 sm:p-5 inline-flex flex-col sm:flex-row sm:items-center gap-4 max-w-full"
+                className="glass p-3.5 sm:p-5 flex sm:inline-flex flex-col sm:flex-row sm:items-center gap-3 sm:gap-4 w-full sm:w-auto max-w-full"
               >
-                <div className="space-y-2">
+                <div className="space-y-2 min-w-0">
                   <div className="text-xs font-mono uppercase tracking-wider text-muted">
                     Joining a class? Enter 6-character code
                   </div>
@@ -297,7 +297,7 @@ export default function LandingPage() {
                 <span>What Code Battle reliably enforces</span>
               </div>
               <ul className="space-y-2 text-sm text-muted leading-relaxed">
-                <li>• Server-side grading in isolated-vm — hidden test cases and MCQ answers never reach the browser.</li>
+                <li>• Server-side grading in an isolated sandbox — hidden test cases and MCQ answers never reach the browser.</li>
                 <li>• Server-authoritative timer, submission timestamps, and transactional lock decisions.</li>
                 <li>• Detects tab switching, window blur over 1.5s, fullscreen exit, and page reload/leave.</li>
               </ul>

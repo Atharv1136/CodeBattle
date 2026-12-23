@@ -557,7 +557,7 @@ export default function TestEditorPage() {
                   <div className="flex items-center justify-between gap-3">
                     <div className="flex items-center gap-2 font-display font-semibold">
                       <FlaskConical size={18} className="text-live" />
-                      <span>Try it in server sandbox (isolated-vm)</span>
+                      <span>Try it in isolated server sandbox</span>
                     </div>
                     <Button size="sm" variant="live" onClick={handleTryIt} disabled={tryLoading}>
                       <Play size={14} />

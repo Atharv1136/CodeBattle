@@ -115,7 +115,7 @@ export function CodeInput({ value, onChange, onComplete, idPrefix = 'join-code' 
   };
 
   return (
-    <div className="flex items-center gap-2" role="group" aria-label="6-character room code">
+    <div className="flex items-center gap-1.5 sm:gap-2" role="group" aria-label="6-character room code">
       {chars.map((ch, i) => (
         <input
           key={i}
@@ -148,7 +148,7 @@ export function CodeInput({ value, onChange, onComplete, idPrefix = 'join-code' 
               refs.current[i + 1]?.focus();
             }
           }}
-          className="w-11 h-12 sm:w-12 sm:h-14 text-center font-mono text-xl font-semibold rounded-input bg-surface-2 border border-border text-text uppercase focus:outline-none focus:ring-2 focus:ring-live focus:border-live transition"
+          className="w-10 h-11 sm:w-12 sm:h-14 text-center font-mono text-lg sm:text-xl font-semibold rounded-input bg-surface-2 border border-border text-text uppercase focus:outline-none focus:ring-2 focus:ring-live focus:border-live transition"
         />
       ))}
     </div>

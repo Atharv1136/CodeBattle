@@ -37,7 +37,7 @@ export default function HelpPage() {
             <li>• It cannot detect a second phone, a printed sheet, or a friend standing nearby. Always keep an invigilator in the room.</li>
             <li>• iPhone Safari does not offer page fullscreen, so only tab visibility and window blur are checked there.</li>
             <li>• Incoming calls and notification pull-downs can trigger a violation. The rules screen reminds students to enable Do Not Disturb.</li>
-            <li>• A determined student can tamper with browser checks. Grading remains trustworthy because it runs inside <code className="font-mono text-live">isolated-vm</code> on the server.</li>
+            <li>• A determined student can tamper with browser checks. Grading remains trustworthy because it runs inside an isolated server sandbox (<code className="font-mono text-live">quickjs-wasm</code> on Vercel, <code className="font-mono text-live">isolated-vm</code> on Docker).</li>
           </ul>
         </Card>
 
