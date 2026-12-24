@@ -387,6 +387,7 @@ export const AiGenerateRequestSchema = z.object({
   codingCount: z.number().int().min(0).max(10).default(3),
   difficulty: AiDifficultySchema.default('mixed'),
   avoidTitles: z.array(z.string().trim().max(160)).max(100).optional().default([]),
+  isContinuation: z.boolean().optional().default(false),
 });
 export type AiGenerateRequest = z.infer<typeof AiGenerateRequestSchema>;
 

@@ -6,7 +6,7 @@
   "framework": "vite",
   "functions": {
     "api/index.mjs": {
-      "maxDuration": 30
+      "maxDuration": 60
     }
   },
   "rewrites": [

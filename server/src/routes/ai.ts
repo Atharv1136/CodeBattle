@@ -338,26 +338,28 @@ export function createAiRouter(aiClient: AiHttpClient = defaultAiClient) {
         throw new AppError(400, 'AI_NOT_CONFIGURED', 'Configure your AI provider and API key in AI Settings first.');
       }
 
-      // Per-trainer hourly rate limit (10 generations/hour)
-      const oneHourAgo = new Date(Date.now() - 60 * 60 * 1000);
-      const [countRow] = await db
-        .select({ count: sql<number>`count(*)::int` })
-        .from(aiGenerationEvents)
-        .where(
-          and(
-            eq(aiGenerationEvents.trainerId, req.trainer!.id),
-            gte(aiGenerationEvents.createdAt, oneHourAgo),
-          ),
-        );
-      if ((countRow?.count ?? 0) >= RATE_LIMIT_MAX_PER_HOUR) {
-        throw new AppError(
-          429,
-          'AI_GENERATION_RATE_LIMIT',
-          'You reached the limit of 10 AI generations per hour. Please try again shortly.',
-        );
-      }
+      // Per-trainer hourly rate limit (10 generations/hour; batched continuations share the parent event)
+      if (!body.isContinuation) {
+        const oneHourAgo = new Date(Date.now() - 60 * 60 * 1000);
+        const [countRow] = await db
+          .select({ count: sql<number>`count(*)::int` })
+          .from(aiGenerationEvents)
+          .where(
+            and(
+              eq(aiGenerationEvents.trainerId, req.trainer!.id),
+              gte(aiGenerationEvents.createdAt, oneHourAgo),
+            ),
+          );
+        if ((countRow?.count ?? 0) >= RATE_LIMIT_MAX_PER_HOUR) {
+          throw new AppError(
+            429,
+            'AI_GENERATION_RATE_LIMIT',
+            'You reached the limit of 10 AI generations per hour. Please try again shortly.',
+          );
+        }
 
-      await db.insert(aiGenerationEvents).values({ trainerId: req.trainer!.id });
+        await db.insert(aiGenerationEvents).values({ trainerId: req.trainer!.id });
+      }
 
       let apiKey: string;
       try {

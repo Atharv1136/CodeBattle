@@ -188,6 +188,7 @@ function modelSortScore(id: string): number {
     lower.includes('embed') ||
     lower.includes('allam') ||
     lower.includes('moderation') ||
+    lower.includes('safeguard') ||
     lower.includes('audio') ||
     lower.includes('orpheus')
   ) {

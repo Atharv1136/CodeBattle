@@ -225,49 +225,119 @@ export default function AiGeneratePage() {
       return;
     }
 
+    // Split into small fast batches so each call completes well within serverless timeouts (~2-5s each).
+    const batches: Array<{ mcq: number; coding: number }> = [];
+    let remMcq = mcqCount;
+    let remCoding = codingCount;
+    while (remMcq > 0) {
+      const n = Math.min(2, remMcq);
+      batches.push({ mcq: n, coding: 0 });
+      remMcq -= n;
+    }
+    while (remCoding > 0) {
+      batches.push({ mcq: 0, coding: 1 });
+      remCoding -= 1;
+    }
+
+    const totalRequested = mcqCount + codingCount;
+    const effectiveTitle = title.trim() || buildAutoTitle(topicsDone);
+    const durationMinutes = durationStr.trim() ? Number(durationStr.trim()) : null;
+    const safeDuration = durationMinutes && !Number.isNaN(durationMinutes) ? durationMinutes : null;
+
     const controller = new AbortController();
     abortRef.current = controller;
     setGenerating(true);
     setStepIdx(0);
     setWarnings([]);
-    timerRef.current = window.setInterval(() => {
-      setStepIdx((prev) => (prev < 2 ? prev + 1 : 2));
-    }, 5500);
+    setCards([]);
+    setRequestedCount(totalRequested);
+    setHasResult(false);
+
+    const collected: AiGeneratedCard[] = [];
+    const collectedWarnings: string[] = [];
 
     try {
-      const durationMinutes = durationStr.trim() ? Number(durationStr.trim()) : null;
-      const res = await fetch('/api/ai/generate', {
-        method: 'POST',
-        credentials: 'include',
-        headers: { 'Content-Type': 'application/json' },
-        signal: controller.signal,
-        body: JSON.stringify({
-          title: title.trim() || buildAutoTitle(topicsDone),
-          durationMinutes: durationMinutes && !Number.isNaN(durationMinutes) ? durationMinutes : null,
-          topicsDone,
-          topicsNotDone,
-          mcqCount,
-          codingCount,
-          difficulty,
-        }),
-      });
-      const data = (await res.json()) as AiGenerateResponse & { error?: { message?: string } };
-      if (!res.ok) {
-        throw new Error(data.error?.message || 'Generation failed.');
+      for (let i = 0; i < batches.length; i++) {
+        if (controller.signal.aborted) break;
+        const batch = batches[i];
+        setStepIdx(i === 0 ? 0 : i < batches.length - 1 ? 1 : 2);
+
+        const res = await fetch('/api/ai/generate', {
+          method: 'POST',
+          credentials: 'include',
+          headers: { 'Content-Type': 'application/json' },
+          signal: controller.signal,
+          body: JSON.stringify({
+            title: effectiveTitle,
+            durationMinutes: safeDuration,
+            topicsDone,
+            topicsNotDone,
+            mcqCount: batch.mcq,
+            codingCount: batch.coding,
+            difficulty,
+            avoidTitles: collected.map((c) => c.question.title),
+            isContinuation: i > 0,
+          }),
+        });
+
+        const rawText = await res.text();
+        let data: (AiGenerateResponse & { error?: { message?: string } }) | null = null;
+        try {
+          data = rawText ? (JSON.parse(rawText) as AiGenerateResponse & { error?: { message?: string } }) : null;
+        } catch {
+          data = null;
+        }
+
+        if (!res.ok) {
+          const fallbackMsg =
+            res.status === 504 || rawText.includes('FUNCTION_INVOCATION_TIMEOUT')
+              ? 'The request timed out on the server. Try again or pick a faster model.'
+              : res.status >= 500
+                ? 'The server did not return a valid response. Please try again.'
+                : 'Generation failed.';
+          const msg = data?.error?.message || fallbackMsg;
+          if (collected.length === 0) {
+            throw new Error(msg);
+          }
+          collectedWarnings.push(msg);
+          setWarnings([...collectedWarnings]);
+          continue;
+        }
+
+        if (!data || !Array.isArray(data.cards)) {
+          const msg = 'Received an unexpected response from the server. Try again.';
+          if (collected.length === 0) throw new Error(msg);
+          collectedWarnings.push(msg);
+          setWarnings([...collectedWarnings]);
+          continue;
+        }
+
+        collected.push(...data.cards);
+        if (data.warnings?.length) {
+          collectedWarnings.push(...data.warnings);
+          setWarnings([...collectedWarnings]);
+        }
+        setTitle(data.title || effectiveTitle);
+        setCards([...collected]);
+        setHasResult(true);
       }
-      setCards(data.cards);
-      setRequestedCount(data.requestedCount);
-      setWarnings(data.warnings || []);
-      setTitle(data.title);
-      setHasResult(true);
-      if (data.droppedCount > 0) {
-        toast(`${data.readyCount} of ${data.requestedCount} ready. Some failed verification.`, 'info');
+
+      const dropped = Math.max(0, totalRequested - collected.length);
+      if (collected.length === 0) {
+        toast('No questions passed verification. Try again or switch model.', 'fail');
+      } else if (dropped > 0) {
+        toast(`${collected.length} of ${totalRequested} ready. Some failed verification.`, 'info');
       } else {
-        toast(`Generated ${data.readyCount} questions!`, 'pass');
+        toast(`Generated ${collected.length} questions!`, 'pass');
       }
     } catch (err) {
       if ((err as { name?: string })?.name === 'AbortError') {
-        toast('Generation cancelled.', 'info');
+        toast(
+          collected.length > 0
+            ? `Generation cancelled. Kept ${collected.length} generated question(s).`
+            : 'Generation cancelled.',
+          'info',
+        );
       } else {
         toast(err instanceof Error ? err.message : 'Generation failed.', 'fail');
       }

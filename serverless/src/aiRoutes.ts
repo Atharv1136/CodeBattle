@@ -329,21 +329,23 @@ export function createServerlessAiRouter(
         throw new RouteHttpError(400, 'AI_NOT_CONFIGURED', 'Configure your AI provider and API key in AI Settings first.');
       }
 
-      const oneHourAgo = new Date(Date.now() - 60 * 60 * 1000);
-      const countRes = await pool.query(
-        `SELECT COUNT(*)::int AS count FROM ai_generation_events
-         WHERE trainer_id = $1 AND created_at >= $2`,
-        [req.trainer!.id, oneHourAgo],
-      );
-      if ((countRes.rows[0]?.count ?? 0) >= RATE_LIMIT_MAX_PER_HOUR) {
-        throw new RouteHttpError(
-          429,
-          'AI_GENERATION_RATE_LIMIT',
-          'You reached the limit of 10 AI generations per hour. Please try again shortly.',
+      if (!body.isContinuation) {
+        const oneHourAgo = new Date(Date.now() - 60 * 60 * 1000);
+        const countRes = await pool.query(
+          `SELECT COUNT(*)::int AS count FROM ai_generation_events
+           WHERE trainer_id = $1 AND created_at >= $2`,
+          [req.trainer!.id, oneHourAgo],
         );
-      }
+        if ((countRes.rows[0]?.count ?? 0) >= RATE_LIMIT_MAX_PER_HOUR) {
+          throw new RouteHttpError(
+            429,
+            'AI_GENERATION_RATE_LIMIT',
+            'You reached the limit of 10 AI generations per hour. Please try again shortly.',
+          );
+        }
 
-      await pool.query('INSERT INTO ai_generation_events (trainer_id) VALUES ($1)', [req.trainer!.id]);
+        await pool.query('INSERT INTO ai_generation_events (trainer_id) VALUES ($1)', [req.trainer!.id]);
+      }
 
       const apiKey = decryptApiKey({
         ciphertext: settings.key_ciphertext,

@@ -473,12 +473,13 @@ export async function generateQuestionsPipeline(input: GeneratePipelineInput): P
       continue;
     }
 
-    for (const block of blocks) {
-      const expectedId = block.type === 'mcq' ? `M${mcqSeq}` : `C${codingSeq}`;
-      const card = await repairLoop(block.raw, expectedId, title, durationMinutes, input);
+    const pending = blocks.map((block) => {
+      const expectedId = block.type === 'mcq' ? `M${mcqSeq++}` : `C${codingSeq++}`;
+      return repairLoop(block.raw, expectedId, title, durationMinutes, input);
+    });
+    const verifiedCards = await Promise.all(pending);
+    for (const card of verifiedCards) {
       if (card) {
-        if (card.question.type === 'mcq') mcqSeq++;
-        else codingSeq++;
         avoidTitles.push(card.question.title);
         cards.push(card);
       }
