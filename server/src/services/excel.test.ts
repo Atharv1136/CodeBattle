@@ -65,7 +65,7 @@ describe('Excel template import validation', () => {
     }
   });
 
-  it('rejects coding question with no hidden test cases', async () => {
+  it('allows coding question with visible-only test cases (no hidden cases)', async () => {
     const buf = await mutateTemplate((wb) => {
       const ws = wb.getWorksheet('TestCases')!;
       ws.eachRow((row, num) => {
@@ -75,9 +75,22 @@ describe('Excel template import validation', () => {
       });
     });
     const res = await parseQuestionWorkbook(buf, { checkReferenceSolutions: false });
+    expect(res.ok).toBe(true);
+  });
+
+  it('rejects coding question with zero visible test cases', async () => {
+    const buf = await mutateTemplate((wb) => {
+      const ws = wb.getWorksheet('TestCases')!;
+      ws.eachRow((row, num) => {
+        if (num > 1 && row.getCell(1).value === 'C1') {
+          row.getCell(4).value = 'yes';
+        }
+      });
+    });
+    const res = await parseQuestionWorkbook(buf, { checkReferenceSolutions: false });
     expect(res.ok).toBe(false);
     if (!res.ok) {
-      expect(res.errors.some((e) => e.message.toLowerCase().includes('hidden'))).toBe(true);
+      expect(res.errors.some((e) => e.message.toLowerCase().includes('visible'))).toBe(true);
     }
   });
 

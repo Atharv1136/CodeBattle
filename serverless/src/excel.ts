@@ -470,24 +470,15 @@ export async function parseQuestionWorkbook(
     }
   });
 
-  // Verify visible + hidden counts & optional reference solution
+  // Verify at least 1 visible test case (hidden test cases are optional)
   for (const draft of codingDrafts) {
     const visibleCount = draft.cases.filter((c) => !c.hidden).length;
-    const hiddenCount = draft.cases.filter((c) => c.hidden).length;
     if (visibleCount < 1) {
       errors.push({
         sheet: 'TestCases',
         row: draft.row,
         column: 'hidden',
         message: `Coding question "${draft.id}" needs at least 1 visible test case (hidden = no).`,
-      });
-    }
-    if (hiddenCount < 1) {
-      errors.push({
-        sheet: 'TestCases',
-        row: draft.row,
-        column: 'hidden',
-        message: `Coding question "${draft.id}" needs at least 1 hidden test case (hidden = yes).`,
       });
     }
     questions.push({
@@ -619,7 +610,7 @@ export async function generateTemplateWorkbook(mode: ImportMode = 'mixed'): Prom
     "Coding: the student writes a function. 'function_name' must match the name in starter_code.",
     "TestCases: 'args_json' is a JSON ARRAY of the arguments, e.g. [2,3] or [[1,2,3]] for a single array argument.",
     'TestCases: \'expected_json\' is JSON, e.g. 5, "olleh" (with quotes), true, [1,2].',
-    'Each coding question needs at least 1 visible and 1 hidden test case. Hidden cases are never shown to students.',
+    'Each coding question needs at least 1 visible test case. Hidden test cases are optional and never shown to students.',
     'duration_minutes: leave blank for no timer. max_violations: 0 means the first tab switch auto-submits.',
     'Coding points are awarded only when ALL test cases pass. reference_solution is optional; if given, it is verified on upload.',
   ];

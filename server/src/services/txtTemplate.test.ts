@@ -64,4 +64,27 @@ describe('TXT template generator and parser', () => {
       expect(c1?.cases?.[0].pass).toBe(false);
     }
   });
+
+  it('allows coding question with visible-only test cases (no hidden cases)', async () => {
+    const visibleOnly = generateTxtTemplate('coding').replaceAll('| hidden', '| visible');
+    const res = await parseTxtTemplate(visibleOnly, { mode: 'coding', checkReferenceSolutions: true });
+    expect(res.ok).toBe(true);
+    if (res.ok) {
+      expect(res.data.questions.length).toBe(3);
+      for (const q of res.data.questions) {
+        if (q.type === 'coding') {
+          expect(q.config.cases.every((c) => !c.hidden)).toBe(true);
+        }
+      }
+    }
+  });
+
+  it('rejects coding question with zero visible test cases', async () => {
+    const hiddenOnly = generateTxtTemplate('coding').replaceAll('| visible', '| hidden');
+    const res = await parseTxtTemplate(hiddenOnly, { mode: 'coding', checkReferenceSolutions: false });
+    expect(res.ok).toBe(false);
+    if (!res.ok) {
+      expect(res.errors.some((e) => e.message.includes('at least 1 visible test case'))).toBe(true);
+    }
+  });
 });

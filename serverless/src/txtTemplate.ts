@@ -593,9 +593,6 @@ export async function parseTxtTemplate(
       if (cases.filter((c) => !c.hidden).length < 1) {
         errors.push({ sheet: 'CODING', row: b.startLine, column: 'case', message: `Coding question "${qId || qTitle}" needs at least 1 visible test case.` });
       }
-      if (cases.filter((c) => c.hidden).length < 1) {
-        errors.push({ sheet: 'CODING', row: b.startLine, column: 'case', message: `Coding question "${qId || qTitle}" needs at least 1 hidden test case.` });
-      }
 
       questions.push({
         type: 'coding',

@@ -61,7 +61,7 @@ export default function HelpPage() {
             <h2>Excel template guide</h2>
           </div>
           <p className="text-sm text-muted leading-relaxed">
-            Download the template from the Trainer Dashboard. Keep the four sheets (<code className="font-mono text-text">Test</code>, <code className="font-mono text-text">MCQ</code>, <code className="font-mono text-text">Coding</code>, <code className="font-mono text-text">TestCases</code>) with their exact headers. Max 2 MB, `.xlsx` only, up to 100 questions. Every coding question needs at least 1 visible and 1 hidden test case.
+            Download the template from the Trainer Dashboard. Keep the four sheets (<code className="font-mono text-text">Test</code>, <code className="font-mono text-text">MCQ</code>, <code className="font-mono text-text">Coding</code>, <code className="font-mono text-text">TestCases</code>) with their exact headers. Max 2 MB, `.xlsx` only, up to 100 questions. Every coding question needs at least 1 visible test case (hidden test cases are optional).
           </p>
         </Card>
 

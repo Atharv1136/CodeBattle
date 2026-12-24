@@ -61,7 +61,7 @@ export const CodingConfigSchema = z.object({
   starterCode: z.string().min(1).max(MAX_CODE_LENGTH),
   timeLimitMs: z.number().int().min(100).max(5000).default(1000),
   referenceSolution: z.string().max(MAX_CODE_LENGTH).nullable().default(null),
-  cases: z.array(TestCaseSchema).min(2),
+  cases: z.array(TestCaseSchema).min(1),
 });
 export type CodingConfig = z.infer<typeof CodingConfigSchema>;
 
