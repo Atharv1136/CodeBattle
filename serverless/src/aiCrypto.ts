@@ -22,22 +22,37 @@ export class AiCryptoError extends Error {
  *  - raw 32-byte UTF-8 string
  */
 export function resolveEncryptionKey(rawSecret?: string): Buffer {
-  const secret = (rawSecret ?? process.env.AI_KEY_SECRET ?? '').trim();
-  if (!secret) {
-    throw new AiCryptoError('Server encryption secret (AI_KEY_SECRET) is not configured.');
+  const explicitProvided = rawSecret !== undefined;
+  const secret = (explicitProvided ? rawSecret : process.env.AI_KEY_SECRET ?? '').trim();
+
+  if (secret) {
+    if (/^[0-9a-fA-F]{64}$/.test(secret)) {
+      return Buffer.from(secret, 'hex');
+    }
+    const b64 = Buffer.from(secret, 'base64');
+    if (b64.length === 32 && secret.length >= 43) {
+      return b64;
+    }
+    const utf8 = Buffer.from(secret, 'utf8');
+    if (utf8.length === 32) {
+      return utf8;
+    }
+    throw new AiCryptoError('AI_KEY_SECRET must be a 32-byte key (64 hex chars, 32-byte base64, or 32 UTF-8 bytes).');
   }
-  if (/^[0-9a-fA-F]{64}$/.test(secret)) {
-    return Buffer.from(secret, 'hex');
+
+  // Fallback for deployments where AI_KEY_SECRET has not been added yet:
+  // derive a separate 32-byte key from JWT_SECRET using HMAC-SHA256 domain separation.
+  if (!explicitProvided) {
+    const jwtSecret = (process.env.JWT_SECRET ?? '').trim();
+    if (jwtSecret.length >= 16) {
+      return crypto
+        .createHmac('sha256', jwtSecret)
+        .update('codebattle:ai-key-encryption:v1')
+        .digest();
+    }
   }
-  const b64 = Buffer.from(secret, 'base64');
-  if (b64.length === 32 && secret.length >= 43) {
-    return b64;
-  }
-  const utf8 = Buffer.from(secret, 'utf8');
-  if (utf8.length === 32) {
-    return utf8;
-  }
-  throw new AiCryptoError('AI_KEY_SECRET must be a 32-byte key (64 hex chars, 32-byte base64, or 32 UTF-8 bytes).');
+
+  throw new AiCryptoError('Server encryption secret (AI_KEY_SECRET) is not configured.');
 }
 
 export function encryptApiKey(plaintext: string, rawSecret?: string): EncryptedSecret {
