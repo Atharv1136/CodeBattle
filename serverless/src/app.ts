@@ -48,6 +48,7 @@ import {
   generateExportXlsx,
 } from './excel.js';
 import { generateTxtTemplate, parseTxtTemplate } from './txtTemplate.js';
+import { createServerlessAiRouter } from './aiRoutes.js';
 
 const TRAINER_COOKIE = 'cb_trainer';
 const PARTICIPANT_COOKIE = 'cb_participant';
@@ -382,6 +383,8 @@ async function parseIncomingImport(req: Request) {
 }
 
 const CreateTestSchema = TestSettingsSchema.extend({
+  topicsDone: z.array(z.string().trim().min(1).max(80)).max(50).optional().default([]),
+  topicsNotDone: z.array(z.string().trim().min(1).max(80)).max(50).optional().default([]),
   questions: z.array(QuestionInputSchema).max(100).optional().default([]),
 });
 
@@ -590,15 +593,27 @@ export function createServerlessApp() {
     res.json({ tests: out });
   }));
 
+  app.use('/api/ai', createServerlessAiRouter(requireTrainer));
+
   app.post('/api/tests', requireTrainer, ah(async (req: AuthedRequest, res) => {
     const body = CreateTestSchema.parse(req.body);
     const client = await getPool().connect();
     try {
       await client.query('BEGIN');
       const tr = await client.query(
-        `INSERT INTO tests (trainer_id, title, description, duration_minutes, shuffle_questions, max_violations, block_paste)
-         VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING *`,
-        [req.trainer!.id, body.title, body.description ?? null, body.durationMinutes ?? null, body.shuffleQuestions, body.maxViolations, body.blockPaste],
+        `INSERT INTO tests (trainer_id, title, description, duration_minutes, shuffle_questions, max_violations, block_paste, topics_done, topics_not_done)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *`,
+        [
+          req.trainer!.id,
+          body.title,
+          body.description ?? null,
+          body.durationMinutes ?? null,
+          body.shuffleQuestions,
+          body.maxViolations,
+          body.blockPaste,
+          body.topicsDone,
+          body.topicsNotDone,
+        ],
       );
       const test = tr.rows[0];
       const qRows = [];

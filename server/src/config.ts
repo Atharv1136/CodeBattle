@@ -29,6 +29,7 @@ export const env = {
     1,
     Math.min(4, Number(process.env.GRADER_CONCURRENCY || os.cpus().length || 2)),
   ),
+  AI_KEY_SECRET: process.env.AI_KEY_SECRET || '',
 };
 
 export function getAllowedOrigins(): string[] {

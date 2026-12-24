@@ -18,6 +18,8 @@ import {
   HelpCircle,
   Radio,
   CheckCircle2,
+  Settings2,
+  Sparkles,
 } from 'lucide-react';
 import type {
   ImportError,
@@ -296,6 +298,10 @@ export default function DashboardPage() {
             <Logo size={28} />
           </Link>
           <div className="flex items-center gap-3">
+            <Link to="/settings/ai" className="text-sm text-muted hover:text-text inline-flex items-center gap-1.5">
+              <Settings2 size={16} />
+              <span className="hidden sm:inline">AI Settings</span>
+            </Link>
             <Link to="/help" className="text-sm text-muted hover:text-text inline-flex items-center gap-1.5">
               <HelpCircle size={16} />
               <span className="hidden sm:inline">Help</span>
@@ -392,6 +398,12 @@ export default function DashboardPage() {
               <ClipboardPaste size={15} />
               Paste .txt &amp; check
             </Button>
+            <Link to="/ai-generate">
+              <Button variant="primary" size="sm">
+                <Sparkles size={15} />
+                Generate with AI
+              </Button>
+            </Link>
           </div>
         </Card>
 

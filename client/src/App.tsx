@@ -9,6 +9,8 @@ import HostRoomPage from './pages/HostRoomPage';
 import JoinPage from './pages/JoinPage';
 import PlayPage from './pages/PlayPage';
 import HelpPage from './pages/HelpPage';
+import AiSettingsPage from './pages/AiSettingsPage';
+import AiGeneratePage from './pages/AiGeneratePage';
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -28,6 +30,8 @@ export default function App() {
             <Route path="/" element={<LandingPage />} />
             <Route path="/auth" element={<AuthPage />} />
             <Route path="/dashboard" element={<DashboardPage />} />
+            <Route path="/settings/ai" element={<AiSettingsPage />} />
+            <Route path="/ai-generate" element={<AiGeneratePage />} />
             <Route path="/tests/:id" element={<TestEditorPage />} />
             <Route path="/host/:sessionId" element={<HostRoomPage />} />
             <Route path="/join" element={<JoinPage />} />

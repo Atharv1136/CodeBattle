@@ -17,9 +17,13 @@ CREATE TABLE IF NOT EXISTS tests (
   shuffle_questions boolean NOT NULL DEFAULT false,
   max_violations    int NOT NULL DEFAULT 0 CHECK (max_violations BETWEEN 0 AND 5),
   block_paste       boolean NOT NULL DEFAULT true,
+  topics_done       text[] NOT NULL DEFAULT '{}',
+  topics_not_done   text[] NOT NULL DEFAULT '{}',
   created_at        timestamptz NOT NULL DEFAULT now(),
   updated_at        timestamptz NOT NULL DEFAULT now()
 );
+ALTER TABLE tests ADD COLUMN IF NOT EXISTS topics_done text[] NOT NULL DEFAULT '{}';
+ALTER TABLE tests ADD COLUMN IF NOT EXISTS topics_not_done text[] NOT NULL DEFAULT '{}';
 CREATE INDEX IF NOT EXISTS tests_trainer_idx ON tests (trainer_id);
 
 CREATE TABLE IF NOT EXISTS questions (
@@ -137,3 +141,25 @@ FROM participants p
 LEFT JOIN totals t ON t.participant_id = p.id
 LEFT JOIN wrong  w ON w.participant_id = p.id
 WHERE p.status <> 'removed';
+
+-- Per-trainer encrypted AI provider settings (BYOK: OpenAI, Gemini, Groq, Custom)
+CREATE TABLE IF NOT EXISTS ai_settings (
+  trainer_id     uuid PRIMARY KEY REFERENCES trainers(id) ON DELETE CASCADE,
+  provider       text NOT NULL CHECK (provider IN ('openai','gemini','groq','custom')),
+  base_url       text,
+  model          text NOT NULL,
+  key_ciphertext text NOT NULL,
+  key_iv         text NOT NULL,
+  key_tag        text NOT NULL,
+  key_last4      text NOT NULL,
+  instructions   text NOT NULL DEFAULT '',
+  updated_at     timestamptz NOT NULL DEFAULT now()
+);
+
+-- Serverless-safe hourly rate limit log for AI generations (10 per trainer per hour)
+CREATE TABLE IF NOT EXISTS ai_generation_events (
+  id         uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  trainer_id uuid NOT NULL REFERENCES trainers(id) ON DELETE CASCADE,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS ai_generation_events_trainer_idx ON ai_generation_events (trainer_id, created_at DESC);

@@ -30,6 +30,8 @@ export const tests = pgTable('tests', {
   shuffleQuestions: boolean('shuffle_questions').notNull().default(false),
   maxViolations: integer('max_violations').notNull().default(0),
   blockPaste: boolean('block_paste').notNull().default(true),
+  topicsDone: text('topics_done').array().notNull().default([]),
+  topicsNotDone: text('topics_not_done').array().notNull().default([]),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 });
@@ -129,4 +131,27 @@ export const violations = pgTable('violations', {
   locked: boolean('locked').notNull().default(false),
   decision: text('decision').$type<'reinstated' | 'kept_locked'>(),
   decidedAt: timestamp('decided_at', { withTimezone: true }),
+});
+
+export const aiSettings = pgTable('ai_settings', {
+  trainerId: uuid('trainer_id')
+    .primaryKey()
+    .references(() => trainers.id, { onDelete: 'cascade' }),
+  provider: text('provider').$type<'openai' | 'gemini' | 'groq' | 'custom'>().notNull(),
+  baseUrl: text('base_url'),
+  model: text('model').notNull(),
+  keyCiphertext: text('key_ciphertext').notNull(),
+  keyIv: text('key_iv').notNull(),
+  keyTag: text('key_tag').notNull(),
+  keyLast4: text('key_last4').notNull(),
+  instructions: text('instructions').notNull().default(''),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const aiGenerationEvents = pgTable('ai_generation_events', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  trainerId: uuid('trainer_id')
+    .notNull()
+    .references(() => trainers.id, { onDelete: 'cascade' }),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 });

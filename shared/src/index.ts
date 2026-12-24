@@ -323,3 +323,137 @@ export interface ApiErrorBody {
     details?: unknown;
   };
 }
+
+// ── AI Question Generator ─────────────────────────────────────────────
+
+export const AiProviderSchema = z.enum(['openai', 'gemini', 'groq', 'custom']);
+export type AiProvider = z.infer<typeof AiProviderSchema>;
+
+export const AI_PROVIDER_BASE_URLS: Record<Exclude<AiProvider, 'custom'>, string> = {
+  openai: 'https://api.openai.com/v1',
+  gemini: 'https://generativelanguage.googleapis.com/v1beta/openai',
+  groq: 'https://api.groq.com/openai/v1',
+};
+
+export const AI_PROVIDER_LABELS: Record<AiProvider, string> = {
+  openai: 'OpenAI',
+  gemini: 'Google Gemini',
+  groq: 'Groq',
+  custom: 'Custom (OpenAI-compatible)',
+};
+
+export const AiDifficultySchema = z.enum(['easy', 'medium', 'hard', 'mixed']);
+export type AiDifficulty = z.infer<typeof AiDifficultySchema>;
+
+export const AiSettingsPublicSchema = z.object({
+  configured: z.boolean(),
+  provider: AiProviderSchema.optional(),
+  baseUrl: z.string().nullable().optional(),
+  model: z.string().optional(),
+  keyLast4: z.string().optional(),
+  instructions: z.string().optional(),
+  updatedAt: z.string().optional(),
+});
+export type AiSettingsPublic = z.infer<typeof AiSettingsPublicSchema>;
+
+export const SaveAiSettingsSchema = z.object({
+  provider: AiProviderSchema,
+  baseUrl: z.string().trim().max(500).optional().nullable(),
+  model: z.string().trim().min(1, 'Model is required').max(200),
+  apiKey: z.string().trim().max(500).optional(),
+  instructions: z.string().max(3000, 'Instructions must be 3000 characters or fewer').default(''),
+});
+export type SaveAiSettingsInput = z.infer<typeof SaveAiSettingsSchema>;
+
+export const AiModelsRequestSchema = z.object({
+  provider: AiProviderSchema,
+  baseUrl: z.string().trim().max(500).optional().nullable(),
+  apiKey: z.string().trim().max(500).optional(),
+});
+
+export const AiTestConnectionSchema = z.object({
+  provider: AiProviderSchema,
+  baseUrl: z.string().trim().max(500).optional().nullable(),
+  model: z.string().trim().min(1, 'Model is required').max(200),
+  apiKey: z.string().trim().max(500).optional(),
+});
+
+export const AiGenerateRequestSchema = z.object({
+  title: z.string().trim().min(1).max(120).optional(),
+  durationMinutes: z.number().int().min(1).max(600).nullable().optional(),
+  topicsDone: z.array(z.string().trim().min(1).max(80)).min(1, 'Enter at least one topic done').max(50),
+  topicsNotDone: z.array(z.string().trim().min(1).max(80)).max(50).optional().default([]),
+  mcqCount: z.number().int().min(0).max(20).default(5),
+  codingCount: z.number().int().min(0).max(10).default(3),
+  difficulty: AiDifficultySchema.default('mixed'),
+  avoidTitles: z.array(z.string().trim().max(160)).max(100).optional().default([]),
+});
+export type AiGenerateRequest = z.infer<typeof AiGenerateRequestSchema>;
+
+export const AiRegenerateOneSchema = z.object({
+  type: z.enum(['mcq', 'coding']),
+  topicsDone: z.array(z.string().trim().min(1).max(80)).min(1).max(50),
+  topicsNotDone: z.array(z.string().trim().min(1).max(80)).max(50).optional().default([]),
+  difficulty: AiDifficultySchema.default('mixed'),
+  avoidTitles: z.array(z.string().trim().max(160)).max(100).optional().default([]),
+  reason: z.string().max(1000).optional(),
+  failedBlock: z.string().max(10000).optional(),
+});
+
+export type AiCardStatus = 'verified' | 'check_answer' | 'needs_review';
+
+export interface AiGeneratedCard {
+  id: string;
+  question: QuestionInput;
+  status: AiCardStatus;
+  reasons: string[];
+  confirmed?: boolean;
+  syllabusConcept?: string;
+  blindAnswer?: string;
+  verification?: ImportQuestionVerification;
+  rawBlock?: string;
+}
+
+export interface AiGenerateResponse {
+  title: string;
+  durationMinutes: number | null;
+  topicsDone: string[];
+  topicsNotDone: string[];
+  difficulty: AiDifficulty;
+  requestedCount: number;
+  readyCount: number;
+  droppedCount: number;
+  cards: AiGeneratedCard[];
+  warnings: string[];
+}
+
+export const AiSaveTestSchema = z.object({
+  title: z.string().trim().min(1, 'Title is required').max(120),
+  description: z.string().trim().max(1000).optional().nullable(),
+  durationMinutes: z.number().int().min(1).max(600).nullable().optional(),
+  shuffleQuestions: z.boolean().optional().default(false),
+  maxViolations: z.number().int().min(0).max(5).optional().default(0),
+  blockPaste: z.boolean().optional().default(true),
+  topicsDone: z.array(z.string().trim().min(1).max(80)).max(50).optional().default([]),
+  topicsNotDone: z.array(z.string().trim().min(1).max(80)).max(50).optional().default([]),
+  questions: z.array(QuestionInputSchema).min(1, 'Add at least one question').max(100),
+});
+
+export function normalizeTopic(topic: string): string {
+  return topic.trim().toLowerCase().replace(/\s+/g, ' ');
+}
+
+export function findOverlappingTopics(done: string[], notDone: string[]): string[] {
+  const doneSet = new Set(done.map(normalizeTopic).filter(Boolean));
+  const overlaps: string[] = [];
+  const seen = new Set<string>();
+  for (const t of notDone) {
+    const n = normalizeTopic(t);
+    if (n && doneSet.has(n) && !seen.has(n)) {
+      seen.add(n);
+      overlaps.push(t.trim());
+    }
+  }
+  return overlaps;
+}
+

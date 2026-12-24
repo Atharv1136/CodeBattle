@@ -42,6 +42,8 @@ const upload = multer({
 });
 
 const CreateTestSchema = TestSettingsSchema.extend({
+  topicsDone: z.array(z.string().trim().min(1).max(80)).max(50).optional().default([]),
+  topicsNotDone: z.array(z.string().trim().min(1).max(80)).max(50).optional().default([]),
   questions: z.array(QuestionInputSchema).max(100).optional().default([]),
 });
 
@@ -244,6 +246,8 @@ testsRouter.post(
           shuffleQuestions: body.shuffleQuestions,
           maxViolations: body.maxViolations,
           blockPaste: body.blockPaste,
+          topicsDone: body.topicsDone,
+          topicsNotDone: body.topicsNotDone,
         })
         .returning();
 

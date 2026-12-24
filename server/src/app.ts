@@ -8,6 +8,7 @@ import { REPO_ROOT, getAllowedOrigins } from './config.js';
 import { healthRouter } from './routes/health.js';
 import { authRouter } from './routes/auth.js';
 import { testsRouter } from './routes/tests.js';
+import { aiRouter } from './routes/ai.js';
 import { createSessionsRouter } from './routes/sessions.js';
 import { createPlayRouter } from './routes/play.js';
 import { csrfOriginCheck } from './middleware/auth.js';
@@ -55,6 +56,7 @@ export function createApp(hub: SocketHub) {
 
   app.use('/api/health', healthRouter);
   app.use('/api/auth', authRouter);
+  app.use('/api/ai', aiRouter);
   app.use('/api', testsRouter);
   app.use('/api/sessions', createSessionsRouter(hub));
   app.use('/api', createPlayRouter(hub));
