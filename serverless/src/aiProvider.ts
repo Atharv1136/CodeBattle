@@ -129,9 +129,19 @@ function mapHttpError(status: number, bodyText: string): AiProviderError {
     return new AiProviderError('AI_AUTH_FAILED', 'Your API key was rejected. Check it in AI Settings.', 400);
   }
   if (status === 429) {
+    let hint = '';
+    try {
+      const parsed = JSON.parse(bodyText) as { error?: { message?: unknown } };
+      const msg = typeof parsed?.error?.message === 'string' ? parsed.error.message.trim() : '';
+      if (msg && msg.length <= 200 && !/sk-|gsk_|AIza|bearer/i.test(msg)) {
+        hint = ` (${msg})`;
+      }
+    } catch {
+      // ignore non-JSON body
+    }
     return new AiProviderError(
       'AI_RATE_LIMIT',
-      "Your provider's limit was reached. Wait a minute or check your plan.",
+      `Your provider's limit was reached. Wait a minute or switch to another model/plan.${hint}`,
       429,
     );
   }
@@ -158,6 +168,45 @@ function combineSignals(timeoutMs: number, external?: AbortSignal): AbortSignal 
   return timeout;
 }
 
+function parseRetryAfterMs(res: Response, fallbackMs: number): number {
+  const header = res.headers.get('retry-after');
+  if (!header) return fallbackMs;
+  const secs = Number(header);
+  if (!Number.isNaN(secs) && secs >= 0) {
+    return Math.min(10_000, Math.max(fallbackMs, Math.round(secs * 1000)));
+  }
+  return fallbackMs;
+}
+
+function modelSortScore(id: string): number {
+  const lower = id.toLowerCase();
+  // Demote audio, TTS, moderation/guard, embedding, and non-English-first models
+  if (
+    lower.includes('whisper') ||
+    lower.includes('tts') ||
+    lower.includes('guard') ||
+    lower.includes('embed') ||
+    lower.includes('allam') ||
+    lower.includes('moderation') ||
+    lower.includes('audio') ||
+    lower.includes('orpheus')
+  ) {
+    return 2;
+  }
+  // Gently prefer versatile general chat/coding families
+  if (
+    lower.includes('llama-3.3') ||
+    lower.includes('llama-3.1') ||
+    lower.includes('qwen') ||
+    lower.includes('gpt-4') ||
+    lower.includes('gpt-oss') ||
+    lower.includes('gemini')
+  ) {
+    return 0;
+  }
+  return 1;
+}
+
 async function fetchWithRetry(
   url: string,
   init: RequestInit,
@@ -172,7 +221,11 @@ async function fetchWithRetry(
         signal: combineSignals(REQUEST_TIMEOUT_MS, externalSignal),
       });
       if ((res.status === 429 || res.status >= 500) && attempt < MAX_RETRIES) {
-        await sleep(800 * Math.pow(2, attempt));
+        const waitMs =
+          res.status === 429
+            ? parseRetryAfterMs(res, 1500 * Math.pow(2, attempt))
+            : 800 * Math.pow(2, attempt);
+        await sleep(waitMs);
         continue;
       }
       return res;
@@ -219,7 +272,10 @@ export const defaultAiClient: AiHttpClient = {
         ids.add(item.id.trim());
       }
     }
-    return Array.from(ids).sort((a, b) => a.localeCompare(b));
+    return Array.from(ids).sort((a, b) => {
+      const diff = modelSortScore(a) - modelSortScore(b);
+      return diff !== 0 ? diff : a.localeCompare(b);
+    });
   },
 
   async chat(config, messages, signal): Promise<string> {

@@ -270,7 +270,7 @@ export default function AiSettingsPage() {
                 </div>
                 {provider === 'groq' && (
                   <p className="text-xs text-muted">
-                    Groq uses <code className="font-mono text-text">https://api.groq.com/openai/v1</code> — fast inference with Llama, Mixtral, and Qwen models.
+                    Groq uses <code className="font-mono text-text">https://api.groq.com/openai/v1</code>. After loading models, pick a general chat/coding model (avoid <code className="font-mono">allam-2-7b</code>, <code className="font-mono">whisper-*</code>, or <code className="font-mono">guard</code> models, which have low limits or aren&apos;t suited for JS coding exams).
                   </p>
                 )}
               </div>
